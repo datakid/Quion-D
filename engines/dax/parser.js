@@ -9,11 +9,13 @@ for(const [range,names] of Object.entries({
 }))for(const name of names.split(' '))specs.set(name,range.split(':').map(Number))
 export const functions=[...specs.keys()].sort()
 const prec={'||':1,'&&':2,'=':3,'==':3,'<>':3,'>':3,'<':3,'<=':3,'>=':3,'&':4,'+':5,'-':5,'*':6,'/':6,'^':7}
-export function parse(text,query=false,src='Query'){
+export function tokens(text,src){
  const rx=/\s+|(?:--|\/\/)[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"]|"")*"|'(?:[^']|'')*'|\[(?:[^\]]|\]\])*\]|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[\p{L}_][\p{L}\p{N}_.]*|&&|\|\||==|<>|<=|>=|./giu
 
- // Keep original UTF-16 offsets even across comments.
- const ts=Array.from(text.matchAll(rx)).filter(m=>! /^(\s|--|\/\/|\/\*)/.test(m[0])).map(m=>({raw:m[0],u:upper(m[0]),span:[m.index,m.index+m[0].length],src}))
+ return Array.from(text.matchAll(rx)).filter(m=>! /^(\s|--|\/\/|\/\*)/.test(m[0])).map(m=>({raw:m[0],u:upper(m[0]),span:[m.index,m.index+m[0].length],src}))
+}
+export function parse(text,query=false,src='Query'){
+ const ts=tokens(text,src)
  ts.push({raw:'',u:'',span:[text.length,text.length],src})
  let i=0;const peek=()=>ts[i],take=()=>{if(!peek().raw)fail('Unexpected end',peek());return ts[i++]},eat=s=>peek().u===s&&take(),need=s=>eat(s)||fail(`Expected ${s}, got ${peek().raw||'end'}`,peek()),node=(t,k,p)=>({k,...p,span:[t.span[0],ts[i-1].span[1]],src})
  function name(){const t=take();if(/^'.*'$/s.test(t.raw))return t.raw.slice(1,-1).replaceAll("''","'");if(!/^[\p{L}_]/u.test(t.raw))fail('Expected identifier: '+t.raw,t);return t.raw}
@@ -22,7 +24,7 @@ export function parse(text,query=false,src='Query'){
  function variable(){const n=name();need('=');return [n,expr()]}
  function expr(min=0){const t=peek();let n
   if(eat('(')){n=expr();need(')')}
-  else if(eat('VAR')){const defs=[variable()];while(eat('VAR'))defs.push(variable());need('RETURN');n=node(t,'let',{defs,body:expr()})}
+  else if(eat('VAR')){const defs=[variable()];while(eat('VAR')){const token=peek(),v=variable();if(defs.some(([name])=>upper(name)===upper(v[0])))fail('Duplicate variable: '+v[0],token);defs.push(v)}need('RETURN');n=node(t,'let',{defs,body:expr()})}
   else if(eat('-')||eat('+'))n=node(t,'unary',{op:t.u,x:expr(7)})
   else if(/^".*"$/s.test(t.raw))n=node(t,'lit',{value:take().raw.slice(1,-1).replaceAll('""','"')})
   else if(/^[.\d]/.test(t.raw)&&Number.isFinite(+t.raw))n=node(t,'lit',{value:+take().raw})

@@ -1,3 +1,5 @@
+import './apps/d/theme.js'
+import {select} from './apps/d/picker.js'
 import {Runtime} from './vendor/packages/kit-runtime/index.js'
 import {load,empty,sample,starterQuery} from './apps/d/files.js'
 import {zipFiles} from './vendor/packages/kit-io/index.js'
@@ -6,7 +8,7 @@ import {schema,bind} from './engines/dax/model.js'
 const out=document.getElementById('log');let count=0,failed=0
 function log(s){out.textContent+=s+'\n';console.log(s)}
 function eq(desc,a,b){count++;if(JSON.stringify(a)!==JSON.stringify(b)){failed++;log(`FAIL ${desc}: ${JSON.stringify(a)} expected ${JSON.stringify(b)}`)}else out.textContent+='OK '+desc+'\n'}
-const runtime=new Runtime(new URL('./engines/dax/worker.js',import.meta.url)),request=(payload,operation='run')=>runtime.request('tests',1,payload,{engine:'d',operation})
+const runtime=new Runtime(new URL('./engines/dax/worker.js',import.meta.url)),request=(payload,operation='run')=>runtime.request('tests',1,payload,{engine:'d',operation,budget:{ms:30000}})
 try{
 const m=empty();m.tables=[bind('F',{columns:['k','alt','v'],rows:[[1,2,4],[1,2,6],[2,1,6],[9,1,null]]},'f'),bind('D',{columns:['k','name'],rows:[[1,'Red'],[2,'Blue']]},'d')];m.rels=[{id:'r1',from:'fc0',to:'dc0',active:true},{id:'r2',from:'fc1',to:'dc0',active:false}];m.measures=[{table:'F',name:'S',expr:'SUM(F[v])',id:'s'},{table:'F',name:'A',expr:'AVERAGE(F[v])',id:'a'}]
 const issues=schema(m).issues;eq('unmatched',issues[0].message.includes('1 unmatched'),true)
@@ -35,5 +37,26 @@ const starter=await request(sample(),'model');const calls=[...Object.keys(cases)
 const model=starter.model;const cells=run(model,{measure:'Net Sales',rows:['cc1','cc2'],columns:['dc1'],filters:[['dc2',2025]]});eq('subtotal and grand total traces',cells.cells.flat().every(x=>cells.trace[x.first].value===x.value),true);eq('hierarchy count',cells.rows.length,11);eq('grand total agrees with query',cells.cells.at(-1).at(-1).value,s.results[1].rows[0].Total);const changed=structuredClone(model);changed.tables[3].cols[0].values[1]='2025-02-01';eq('broken date',schema(changed).issues.some(x=>x.message.includes('Date key')),true)
 const csv=await load([new File(['k,v\n1,2\n2,4'],'F.csv')],empty());eq('Kit CSV',(await request(csv,'model')).model.tables[0].cols[1].values,[2,4]);const metadata=JSON.stringify({model:{tables:[{name:'T',columns:[{name:'x',dataType:'int64'}],measures:[{name:'Value',expression:'SUM(T[x])'}]}]}});const bim=await load([new File([metadata],'model.bim')]);eq('unbound BIM',schema(bim.model).issues[0].warning,false);const tmdl=await load([new File(['table T\n  measure Total = SUM(T[x])\n  column x\n    dataType: int64'],'T.tmdl')]);eq('TMDL',tmdl.model.measures[0].expr,'SUM(T[x])');
 const file=new File([zipFiles(new Map([['DataModelSchema',metadata]]))],'model.pbit');eq('synthetic PBIT',(await load([file])).model.measures.length,1)
+const many=JSON.parse(metadata);many.model.tables[0].measures=Array.from({length:105},(_,i)=>({name:'M'+i,expression:i?'[M'+(i-1)+'] + 1':'SUM(T[x])'}))
+const large=new File([zipFiles(new Map([['DataModelSchema',JSON.stringify(many)]]))],'review.pbit')
+const unbound=await request(await load([large]),'model');eq('synthetic PBIT inventory',unbound.model.measures.length,105)
+const ids=unbound.model.measures.map(x=>x.id)
+eq('upstream',unbound.graph[ids[104]].uses,[ids[103]]);eq('downstream',unbound.graph[ids[0]].usedBy,[ids[1]])
+eq('unbound execution refused',await request({model:unbound.model,job:{query:'[M0]'}}).then(()=>false,e=>e.message.includes('not bound')),true)
+const reviewModel=structuredClone(m);reviewModel.measures[0].expr='[A]';reviewModel.measures[1].expr='[S] & "[Phantom]/"'
+const review=await request({model:reviewModel},'model');eq('cycle',review.graph.s.cycle,true);eq('ignore quoted refs',review.graph.a.unknown,[]);eq('ignore quoted division',review.graph.a.division,false)
+eq('profile previews',cells.profile.previewRows,cells.trace.reduce((n,t)=>n+(t.preview?.length||0),0));eq('profile scans',cells.profile.scans>0,true)
+eq('duplicate variable',await request({model:m,job:{query:'VAR x = 1 VAR X = 2 RETURN X'}}).then(()=>false,e=>e.message.includes('Duplicate variable')),true)
+const restored=await load([new File([JSON.stringify({version:'quion-d:1',model,query:starterQuery})],'sample.qd')]);eq('snapshot identities and states',restored.model.rels,model.rels);eq('restored query',restored.query,starterQuery)
 const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['code','amount'],['A',5]]),'Items');const xl=new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],'demo.xlsx');eq('workbook worker',(await load([xl],empty())).sheets[0].table.rows,[['A',5]])
+const root=document.documentElement,original=root.dataset.theme
+const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
+const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
+const press=key=>theme.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
+try{
+ theme.click();eq('dialog picker',!!panel.querySelector('[role=listbox]'),true);press('End');press('Enter');eq('paper',root.classList.contains('ink'),false)
+ theme.click();press('i');press('Enter');eq('ink by typeahead',root.classList.contains('ink'),true)
+ theme.click();press('Home');press('Escape');eq('escape preserves selection',theme.value,'ink');eq('picker closed',theme.getAttribute('aria-expanded'),'false')
+ theme.click();panel.querySelector('[role=option]').click();eq('system appearance',root.classList.contains('ink'),matchMedia('(prefers-color-scheme: dark)').matches)
+}finally{document.dispatchEvent(new CustomEvent('appearance',{detail:{value:original}}));panel.close();panel.remove()}
 }catch(e){failed++;log('STOP '+e.message+' '+e.stack)}log(`${count} assertions · ${failed} failures`);out.className='done'

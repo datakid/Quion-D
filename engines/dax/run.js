@@ -21,10 +21,11 @@ export function run(model,job){
  function related(r,c){const obj={...r};for(const e of c.active)if(Object.hasOwn(r,e.a.id)){
   const i=e.map.get(key(r[e.a.id])),v=data.get(e.b.t)[i]||Object.fromEntries(e.b.t.cols.map(x=>[x.id,null]));Object.assign(obj,related(v,c))
  }return obj}
- const cache=new WeakMap
+ const cache=new WeakMap,profile={scans:0,inputRows:0,cacheHits:0,previewRows:0}
  function visible(t,c,unknown=false){
   let mem=cache.get(c.filters);if(!mem)cache.set(c.filters,mem=new Map)
-  const id=JSON.stringify([t.id,c.active.map(x=>x.id),unknown]);if(mem.has(id))return mem.get(id)
+  const id=JSON.stringify([t.id,c.active.map(x=>x.id),unknown]);if(mem.has(id)){profile.cacheHits++;return mem.get(id)}
+  profile.scans++;profile.inputRows+=t.n
   let rows=data.get(t);if(unknown&&c.active.some(e=>e.b.t===t&&e.missing.length))rows=[...rows,Object.fromEntries(t.cols.map(x=>[x.id,null]))]
   for(const [id,values] of c.filters)if(cols.get(id)?.t===t)rows=rows.filter(r=>values.has(key(r[id])))
   for(const e of c.active)if(e.a.t===t){const keys=new Set(visible(e.b.t,c,true).map(r=>key(r[e.b.id])));rows=rows.filter(r=>{const v=key(r[e.a.id]);return keys.has(e.map.has(v)?v:null)})}
@@ -34,7 +35,7 @@ export function run(model,job){
  let trace=[],contexts=[],contextMap=new WeakMap,parent=null,enabled=false,steps=0,samples=0
  function context(c){if(contextMap.has(c))return contextMap.get(c);const id=contexts.length;contextMap.set(c,id);contexts.push({filters:[...c.filters].map(([id,v])=>[label(id),[...v]]),rows:c.rows.map(format),paths:c.active.map(e=>label(e.b.id)+' → '+label(e.a.id))});return id}
  function log(name,c,n,extra={}){if(!enabled)return null;if(++steps>80000)fail('Trace budget exceeded; narrow selection',n);const a={id:trace.length,parent,name,context:context(c),span:n?.span,source:n?.src,...extra};trace.push(a);return a}
- function snapshot(rows){if((samples+=Math.min(100,rows.length))>180000)fail('Intermediate table budget exceeded');return {count:rows.length,preview:rows.slice(0,100).map(format)}}
+ function snapshot(rows){if((samples+=Math.min(100,rows.length))>180000)fail('Intermediate table budget exceeded');profile.previewRows=samples;return {count:rows.length,preview:rows.slice(0,100).map(format)}}
  function transition(c,n){if(!c.rows.length)return c
   let out={...c,rows:[]};for(const r of c.rows)for(const [id,v] of Object.entries(related(r,c))){if(!cols.has(id))fail('Transition without lineage: '+label(id),n);out=set(out,id,[v])}
   log('Context transition',c,n,{output:context(out)});return out
@@ -136,8 +137,6 @@ export function run(model,job){
   }
   return simple(n,A.map(V))
  }
- // Walk both branches before evaluation, even for empty iterators. Dynamic alias
- // resolution (projected columns) remains a runtime check.
  const checked=new Set,visiting=new Set
  function preflight(n,parent,index){
   if(!n)return
@@ -171,11 +170,11 @@ export function run(model,job){
   const first=trace.length,value=ev(ast,root);if(!scalar&&!Array.isArray(value))fail('EVALUATE requires a table',ast);let rows=Array.isArray(value)?value:[{'@Value':value}]
   if(order.length){const compare=(x,y)=>{for(let i=0;i<y.length;i++){const delta=cmp(x[i],y[i],order[i].x)*order[i].dir;if(delta)return delta}return 0},at=start.map(x=>val(x,root));rows=rows.map(r=>({r,k:order.map(o=>val(o.x,row(root,r)))})).sort((x,y)=>compare(x.k,y.k)).filter(x=>compare(x.k,at)>=0).map(x=>x.r)}
   return {rows:rows.map(format),first,end:trace.length}
- });return {results,trace,contexts}}
+ });return {results,trace,contexts,profile}}
  let base=root;for(const [id,v] of job.filters||[])if(id)base=set(base,id,[v],true)
  function groups(ids,c=base){if(!ids.length)return [[]];const [id,...tail]=ids,x=cols.get(id);if(!x)fail('Select valid matrix fields');const values=distinct(columnRows(find(x.t.cols,x.name),c)).sort((a,b)=>cmp(a,b));if(values.length>200)fail('Axis exceeds 200 members');return values.flatMap(v=>[...(tail.length?groups(tail,set(c,id,[v],true)).map(g=>[v,...g]):[]),[v]])}
  const rows=groups(job.rows),columns=groups(job.columns);if(job.rows.length)rows.push([]);if(job.columns.length)columns.push([]);if(rows.length*columns.length>1000)fail('Matrix exceeds 1000 cells')
  const ast={k:'ref',name:job.measure,src:'Matrix',span:[0,job.measure.length+2]}
  const cells=rows.map(r=>columns.map(g=>{let c=base;r.forEach((v,i)=>c=set(c,job.rows[i],[v],true));g.forEach((v,i)=>c=set(c,job.columns[i],[v],true));const first=trace.length,value=val(ast,c);return {first,end:trace.length,value,context:context(c)}}))
- return {rows,columns,cells,trace,contexts}
+ return {rows,columns,cells,trace,contexts,profile}
 }

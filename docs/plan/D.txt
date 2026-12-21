@@ -1,0 +1,16 @@
+Target: https://github.com/datakid/Quion-D (main). Work in this workspace; if the repo is unavailable, fetch its public files directly. Build Quion D only and prepare static source files for the owner to copy, commit and push.
+
+Read first: https://github.com/datakid/Quion-M/blob/main/docs/plan/DAX.md, fable/PLAN.md §5, fable/index.html.txt, SHARED.md, TRACE.md, AUDIT.md and RESEARCH.md. Follow the D0–D4 scope, but do not copy the drifted combined DAX/VBA product.
+
+Non-negotiable architecture: pure static HTML, CSS and modern browser JavaScript using ES modules and Web Workers. No Vite, TypeScript, npm build, framework, backend, database, remote service or Rust. Follow Quion-M's existing no-build pattern. The engine must be pure JS with no DOM, UI state or storage access; UI must not import engine internals. Consume shared Kit files unchanged where available; do not fork or edit Kit. If Kit is absent, implement app-local modules and report the gap.
+
+Implement the strongest complete pre-Rust D you can:
+- D0: typed columnar tables, stable IDs, CSV/XLSX loading, type inference and rebinding, active/inactive many-to-one relationships, key/type/cycle/date validation, unmatched-key reporting without deleting fact rows, calculated columns, measures, marked date table and diagram data.
+- D1: DAX parser with spans; DEFINE MEASURE/VAR/TABLE/COLUMN; EVALUATE with multiple result sets; ORDER BY; START AT; scalar/table expressions; VAR/RETURN; qualified/quoted identifiers; explicit row context, filter context, context transition, expanded tables, CALCULATE modifiers, USERELATIONSHIP, REMOVEFILTERS/ALL, KEEPFILTERS, BLANK semantics and type coercion; worker execution, cancellation, diagnostics, preflight refusals and runtime trace nodes. Implement the largest honest tier-one function set you can test; never return plausible values for unsupported behavior—refuse with name and span.
+- D2: workbench with model diagram, measure editor, independent DAX query editor/results, matrix rows/columns/slicers/subtotals/grand totals evaluated in their own contexts, keyboard navigation, source drill-through and a real Context Inspector showing filters, transitions, intermediate tables and value derivation. Every matrix cell must resolve to its actual execution trace.
+- D3: BIM/TMDL/PBIT metadata inspection and review where feasible, measure dependency graph, search, lint, formatter preview and DAX/TMDL/Markdown export with explicit loss reporting.
+- D4: only proven time-intelligence, bidirectional/many-to-many cases and profiling; mark partial or blocked otherwise.
+
+Visual identity: Quion D “DAX lab”; daffodil #FFB627, Ink/Paper themes, local fonts where supplied, 28px rows, 1px lines, 2px radius, no shadows, gradients, pills or Microsoft styling. State no Microsoft affiliation. Never invent brand files.
+
+Verification: use available browser/file tools only. Do not claim CI, native Power BI parity, GitHub push, deployment or tests you did not run. State exact limitations. Do not stop for Vite/TypeScript/Kit questions or ask for approval. Build real files, keep README current, and return changed paths, what works, what is unverified and the next gap.

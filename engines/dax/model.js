@@ -32,7 +32,7 @@ export function schema(m){
  check(m.tables);check(m.measures)
  for(const t of m.tables){check(t.cols);if(t.n!=null&&(!Number.isInteger(t.n)||t.n<0||t.n>50000))fail('Invalid row count: '+t.name);if(t.n==null)warn(t.name+': data not bound');for(const c of t.cols){cols.set(c.id,{...c,t});if(t.n!=null&&!c.expr&&c.values?.length!==t.n)fail('Invalid vector '+c.name)}}
  const edges=[]
- for(const r of m.rels){const a=cols.get(r.from),b=cols.get(r.to);if(!a||!b||r.blocked||r.direction&&r.direction!=='oneDirection'||r.cardinality&&r.cardinality!=='manyToOne'||typeof r.active!=='boolean'){warn('Unsupported or unresolved relationship '+r.id);continue}
+ for(const r of m.rels){if(!r.id||ids.has(r.id))warn('Duplicate or missing relationship identity: '+r.id);ids.add(r.id);const a=cols.get(r.from),b=cols.get(r.to);if(!a||!b||r.blocked||r.direction&&r.direction!=='oneDirection'||r.cardinality&&r.cardinality!=='manyToOne'||typeof r.active!=='boolean'){warn('Unsupported or unresolved relationship '+r.id);continue}
   if(a.type!==b.type||a.expr||b.expr)warn('Incompatible or calculated keys: '+a.name+' → '+b.name)
   const map=new Map,missing=[]
   b.values?.forEach((x,i)=>{if(map.has(key(x))||x==null)warn(`${b.t.name}[${b.name}] blank or duplicate at row ${i+1}`);map.set(key(x),i)})

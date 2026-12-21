@@ -1,0 +1,20 @@
+# Quion D · DAX lab
+
+A local workbench for learning DAX, inspecting a model and explaining matrix results. Not affiliated with Microsoft. Not a substitute for validating business figures in the target engine.
+
+**Next agent:** read [HANDOFF.md](HANDOFF.md), then the [standalone plan](docs/PLAN.md). The original brief and planning material are in `docs/plan/`. No external planning links are required.
+
+## Run
+
+Serve the repository root over localhost or HTTPS with a static server that serves JavaScript modules. Open `index.html` for the workbench or `tests.html` for the browser suite. No build, installation, remote API, accounts, database or URL parameters. Opening via `file:` does not reliably support module workers. No deployment URL has been issued here.
+
+- Matrix starts with Retail Sales. Select a cell, including a total, to see its filter context, trace and source previews. Arrow keys navigate. Select a trace step for inputs and output. Run profile covers the entire job.
+- Edit a measure or open Query and use Ctrl/⌘ + Enter. Query-local definitions don't replace model measures. Use Model to check relationships and Explorer to inspect column bindings.
+- Import local CSV/TSV or XLSX data, `.dax` queries, `.qd` snapshots or a supported subset of BIM, TMDL and PBIT metadata. Review provides search, reference links, lint and formatting preview. Measure exports are lossy, not deployable model backups.
+- System follows OS appearance. Ink and Paper override it. Only the appearance preference is written to `localStorage` (`quion.d.theme`). Models, queries and traces live in memory. Export `.qd` before closing: version `quion-d:1` stores model, raw data, imported originals when present and query, not UI state or traces. Treat exports as sensitive. The import limit is 8 MiB, including snapshots; a large export may exceed it.
+
+## Source map
+
+`apps/d/` owns presentation, local files and worker requests. `engines/dax/` owns parsing, columnar binding, evaluation, metadata reference analysis and worker dispatch. App code must not import evaluator internals. `tests.js` exercises both pure functions and workers. `packages/kit-ui/`, `vendor/` and `brand/` contain the supplied shared files, licenses and local fonts. Keep these intact. The tab icon is a typographic D, not a new official brand asset.
+
+See [the plan](docs/PLAN.md) for limits, evidence and outstanding work. Native golden results and real large PBIT fixtures are still needed.

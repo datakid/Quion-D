@@ -40,7 +40,7 @@ function normalize(doc,originals){const raw=doc.model||doc;if(!raw.tables?.lengt
  return {model:m}
 }
 export async function load(files,model){const f=files[0],ext=f.name.split('.').pop().toLowerCase();if(files.reduce((n,x)=>n+x.size,0)>8388608)throw Error('8 MiB import limit')
- if(ext==='xlsx'){await traverse(f);const {sheets}=await workbook.request('d',1,{file:f},{operation:'workbook',engine:'d'});return {model,sheets:sheets.map(s=>({...s,id:id()}))}}
+ if(ext==='xlsx'){await traverse(f);const {sheets}=await workbook.request('d',1,{file:f},{operation:'workbook',engine:'d',budget:{ms:15000}});return {model,sheets:sheets.map(s=>({...s,id:id()}))}}
  if(ext==='csv'||ext==='tsv'){const sheets=[];for(const file of files)sheets.push({name:file.name.replace(/\.[^.]+$/,''),id:id(),table:(await readSource(file)).data});return {model,sheets}}
  if(ext==='pbit'){const entries=await traverse(f),bytes=entries.get('DataModelSchema');if(!bytes)throw Error('Unsupported PBIT: missing DataModelSchema');const text=new TextDecoder(bytes[0]===255||bytes[1]===0?'utf-16le':'utf-8').decode(bytes).replace(/\0+$/,'');return normalize(JSON.parse(text),[{name:f.name+'/DataModelSchema',text}])}
  const originals=await Promise.all(files.map(async file=>({name:file.webkitRelativePath||file.name,text:await file.text()})))
