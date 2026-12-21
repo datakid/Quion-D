@@ -1,0 +1,47 @@
+export const upper=x=>String(x).toUpperCase(), key=x=>typeof x==='string'?upper(x):x
+export function fail(message,n){throw Object.assign(Error(message),{span:n?.span,source:n?.src})}
+export const find=(list,name)=>list.find(x=>upper(x.name)===upper(name))
+export const infer=a=>{
+ const v=a.filter(x=>x!=null&&x!=='');if(!v.length)return 'text'
+ if(v.every(x=>/^(true|false)$/i.test(x)))return 'boolean'
+ if(v.every(x=>/^\d{4}-\d\d-\d\d(T00:00:00.000Z)?$/.test(x)))return 'date'
+ if(v.every(x=>/^-?(0|[1-9]\d*)(\.\d+)?$/.test(x)))return v.every(x=>Number.isSafeInteger(+x))?'integer':'number'
+ return 'text'
+}
+export function cast(x,type){
+ if(x==null||x==='')return null
+ if(type==='text')return String(x)
+ if(type==='boolean'&&/^(true|false)$/i.test(x))return upper(x)==='TRUE'
+ if(type==='date'&&/^\d{4}-\d\d-\d\d(T00:00:00.000Z)?$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x.slice(0,10))return x.slice(0,10)
+ if(['integer','number'].includes(type)&&/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(x)&&Number.isFinite(+x)&&(!Number.isInteger(+x)||Number.isSafeInteger(+x))&&(type==='number'||Number.isInteger(+x)))return +x
+ fail(`Cannot bind ${x} as ${type}`)
+}
+export function bind(name,data,id,old){
+ const {columns,rows}=data
+ const cols=columns.map((name,i)=>{
+  const raw=rows.map(r=>r[i]??null),prior=find(old?.cols||[],name),type=prior?.type||infer(raw)
+  if(prior?.expr)fail('Calculated field collision: '+name)
+  return {...prior,id:prior?.id||(old?id+'new:'+encodeURIComponent(name):id+'c'+i),name,type,raw,values:raw.map(x=>cast(x,type))}
+ })
+ for(const c of old?.cols||[])if(c.expr)cols.push(c);else if(!find(cols,c.name))fail('Missing binding: '+c.name)
+ return {...old,name,id,cols,n:rows.length}
+}
+export function schema(m){
+ const cols=new Map,issues=[],ids=new Set, warn=(message,warning=false)=>issues.push({message,warning})
+ function check(a){const names=new Set;for(const x of a){if(!x.id||ids.has(x.id)||!x.name||names.has(upper(x.name)))fail('Duplicate or missing identity: '+x.name);ids.add(x.id);names.add(upper(x.name))}}
+ check(m.tables);check(m.measures)
+ for(const t of m.tables){check(t.cols);if(t.n!=null&&(!Number.isInteger(t.n)||t.n<0||t.n>50000))fail('Invalid row count: '+t.name);if(t.n==null)warn(t.name+': data not bound');for(const c of t.cols){cols.set(c.id,{...c,t});if(t.n!=null&&!c.expr&&c.values?.length!==t.n)fail('Invalid vector '+c.name)}}
+ const edges=[]
+ for(const r of m.rels){const a=cols.get(r.from),b=cols.get(r.to);if(!a||!b||r.blocked||r.direction&&r.direction!=='oneDirection'||r.cardinality&&r.cardinality!=='manyToOne'||typeof r.active!=='boolean'){warn('Unsupported or unresolved relationship '+r.id);continue}
+  if(a.type!==b.type||a.expr||b.expr)warn('Incompatible or calculated keys: '+a.name+' → '+b.name)
+  const map=new Map,missing=[]
+  b.values?.forEach((x,i)=>{if(map.has(key(x))||x==null)warn(`${b.t.name}[${b.name}] blank or duplicate at row ${i+1}`);map.set(key(x),i)})
+  if(b.values)a.values?.forEach((x,i)=>{if(!map.has(key(x)))missing.push(i)})
+  if(missing.length)warn(`${a.t.name}[${a.name}] · ${missing.length} unmatched, retained · rows ${missing.slice(0,20).map(i=>i+1)}`,true)
+  edges.push({...r,a,b,map,missing})
+ }
+ function paths(active){for(const t of m.tables){const seen=new Set;function walk(t){if(seen.has(t))fail('Cycle or ambiguous path: '+t.name);seen.add(t);for(const e of active)if(e.a.t===t)walk(e.b.t)}walk(t)}}
+ try{paths(edges.filter(e=>e.active))}catch(e){warn(e.message)}
+ if(m.date){const c=cols.get(m.date),v=c?.values?.slice().sort();if(c?.type!=='date'||!v?.length||v.some((x,i)=>!x||i&&Date.parse(x)-Date.parse(v[i-1])!==86400000))warn('Date key must be unique, continuous, nonblank dates')}
+ return {cols,edges,issues,paths}
+}

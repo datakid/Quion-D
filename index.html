@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en" data-app="d" class="ink"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quion D · DAX lab</title><link rel="stylesheet" href="apps/d/lab.css"></head>
+<body>
+<header><button id="drawer" aria-label="Model explorer"></button><b>Quion <span>D</span></b><span class="tag">DAX lab</span><nav id="tabs" aria-label="Workspace"></nav><div class="tools"><button id="theme" title="Switch to Paper" aria-label="Toggle Ink and Paper"></button><button id="open">Import</button><button id="save">Export</button></div></header>
+<main><aside id="left"><div class="head"><h2>Explorer</h2><button id="add" class="push" title="Add measure, table or column" aria-label="Add"></button></div><div class="search"><input type="search" aria-label="Search model" id="search" placeholder="Search model…"></div><div id="tree"></div></aside>
+<section id="desk"><div id="editor"><div class="head" id="editbar"></div><div id="code"></div></div><div id="view"></div></section>
+<aside id="right"><div class="head"><h2 id="insTitle">Context Inspector</h2><button id="close" title="Hide inspector" aria-label="Hide inspector" class="push"></button></div><div id="inspect"></div></aside></main>
+<footer><span id="status" role="status"></span><button id="cancel" hidden>Stop</button><button id="issues"></button><span class="push" id="dims"></span><small>Local only · No Microsoft affiliation</small><button id="toggle">Inspector</button></footer>
+<dialog id="dialog"><div class="head"><h2></h2><button aria-label="Close" class="push">×</button></div><div id="content"></div></dialog><input type="file" id="file" hidden multiple accept=".csv,.tsv,.xlsx,.bim,.pbit,.tmdl,.dax,.qd">
+<script type="module" src="apps/d/app.js"></script></body></html>
