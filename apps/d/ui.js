@@ -12,3 +12,8 @@ export function editor(parent,text,change){
  function highlight(view){if(!CSS.highlights)return;const sets=[new Highlight,new Highlight,new Highlight],walker=document.createTreeWalker(view.contentDOM,NodeFilter.SHOW_TEXT);let node;while(node=walker.nextNode())for(const m of node.data.matchAll(/\b(VAR|RETURN|DEFINE|EVALUATE|MEASURE|ORDER BY|DESC|ASC)\b|(\[[^\]]+\]|"[^"]*")|\b\w+(?=\s*\()/gi)){const r=new Range;r.setStart(node,m.index);r.setEnd(node,m.index+m[0].length);sets[m[1]?0:m[2]?1:2].add(r)};['keyword','field','call'].forEach((s,i)=>CSS.highlights.set(s,sets[i]))}
  const view=new EditorView({parent,doc:text,extensions:[basicSetup,EditorView.contentAttributes.of({'aria-label':'DAX editor',spellcheck:'false'}),EditorView.updateListener.of(u=>{if(u.docChanged)change(u.state.doc.toString());if(u.docChanged||u.viewportChanged)highlight(u.view)})]});highlight(view);return view
 }
+export function pager(p,count,held,fetch,render){const bar=div(p,'pager'),out=div(p,'');let offset=0
+ const label=el('small',bar),prev=btn(bar,'Previous',()=>{offset-=100;draw()}),next=btn(bar,'Next',()=>{offset+=100;draw()})
+ function draw(){clear(out);label.textContent=`Rows ${offset+1}–${Math.min(offset+100,held)} of ${count}${held<count?' · first '+held+' kept':''}`;prev.disabled=!offset;next.disabled=offset+100>=held;render(out,fetch(offset))}
+ bar.hidden=count<=100;draw()
+}

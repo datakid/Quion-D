@@ -60,6 +60,16 @@ const deep=(await load([new File([source],'Sales.tmdl')])).model
 eq('TMDL expressions stop at properties',deep.measures.map(x=>x.expr),['VAR x = 1\nRETURN x','SUM(Sales[a])','VAR y = 2\nRETURN y','1 +\n    2'])
 eq('TMDL property after annotation',deep.measures[1].hidden,true)
 eq('TMDL columns',deep.tables[0].cols.map(x=>[x.name,x.type,x.expr??null]),[['a','number',null],['b','number','Sales[a] * 2']])
+const pick=(node,col)=>Array.from(node.at||[],i=>col.values[i]),money=model.tables[0].cols.find(x=>x.name==='Revenue')
+const source2=run(model,{measure:'Gross Sales',rows:[],columns:[]}),read=source2.trace.find(n=>n.preview)
+eq('source rows are addressable past the preview',[read.count,read.preview.length,read.at?.length],[240,100,240])
+eq('addressed rows reproduce the value',pick(read,money).reduce((a,b)=>a+b,0),source2.cells[0][0].value)
+eq('preview and addresses agree',read.preview.map(r=>r['Sales[Revenue]']),pick(read,money).slice(0,100))
+const dup=structuredClone(m);dup.tables[1].cols[0].values=[1,1]
+eq('every duplicate lookup row is listed',schema(dup).issues.find(x=>/duplicate ·/.test(x.message))?.at,[0,1])
+eq('unmatched rows are listed',schema(m).issues.find(x=>x.warning)?.at,[3])
+const defined=run(model,{query:'DEFINE COLUMN Sales[Twice]=Sales[Quantity]*2 EVALUATE FILTER(Sales,Sales[Twice]>0)'})
+eq('query columns travel with addressed rows',[defined.extra?.[0]?.name,defined.extra?.[0]?.values.length],['Sales[Twice]',240])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

@@ -15,8 +15,8 @@ export function run(model,job){
  const label=id=>{const c=cols.get(id);return c?`${c.t.name}[${c.name}]`:id.slice(1)}
  const format=r=>Object.fromEntries(Object.entries(r).map(([id,v])=>[label(id),v]))
  const root={rows:[],filters:new Map,active:edges.filter(x=>x.active),vars:new Map,stack:[]}
- const data=new Map,definitions=new Map,computing=new Set
- for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);for(const c of t.cols)if(!c.expr)c.values.forEach((v,i)=>rows[i][c.id]=v)}
+ const data=new Map,definitions=new Map,computing=new Set,origin=new WeakMap
+ for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);rows.forEach((r,i)=>origin.set(r,[t.id,i]));for(const c of t.cols)if(!c.expr)c.values.forEach((v,i)=>rows[i][c.id]=v)}
  function expand(t,c,out=new Set){out.add(t);for(const e of c.active)if(e.a.t===t)expand(e.b.t,c,out);return out}
  function related(r,c){const obj={...r};for(const e of c.active)if(Object.hasOwn(r,e.a.id)){
   const i=e.map.get(key(r[e.a.id])),v=data.get(e.b.t)[i]||Object.fromEntries(e.b.t.cols.map(x=>[x.id,null]));Object.assign(obj,related(v,c))
@@ -35,7 +35,9 @@ export function run(model,job){
  let trace=[],contexts=[],contextMap=new WeakMap,parent=null,enabled=false,steps=0,samples=0
  function context(c){if(contextMap.has(c))return contextMap.get(c);const id=contexts.length;contextMap.set(c,id);contexts.push({filters:[...c.filters].map(([id,v])=>[label(id),[...v]]),rows:c.rows.map(format),paths:c.active.map(e=>label(e.b.id)+' → '+label(e.a.id))});return id}
  function log(name,c,n,extra={}){if(!enabled)return null;if(++steps>80000)fail('Trace budget exceeded; narrow selection',n);const a={id:trace.length,parent,name,context:context(c),span:n?.span,source:n?.src,...extra};trace.push(a);return a}
- function snapshot(rows){if((samples+=Math.min(100,rows.length))>180000)fail('Intermediate table budget exceeded');profile.previewRows=samples;return {count:rows.length,preview:rows.slice(0,100).map(format)}}
+ const located=new WeakMap;let indexed=0
+ function locate(rows){if(located.has(rows))return located.get(rows);const first=origin.get(rows[0]);if(!first||indexed+rows.length>2000000)return {};const at=new Uint32Array(rows.length);for(let i=0;i<rows.length;i++){const o=origin.get(rows[i]);if(o?.[0]!==first[0])return {};at[i]=o[1]}indexed+=rows.length;const out={table:first[0],at};located.set(rows,out);return out}
+ function snapshot(rows){if((samples+=Math.min(100,rows.length))>180000)fail('Intermediate table budget exceeded');profile.previewRows=samples;return {count:rows.length,preview:rows.slice(0,100).map(format),...locate(rows)}}
  function transition(c,n){if(!c.rows.length)return c
   let out={...c,rows:[]};for(const r of c.rows)for(const [id,v] of Object.entries(related(r,c))){if(!cols.has(id))fail('Transition without lineage: '+label(id),n);out=set(out,id,[v])}
   log('Context transition',c,n,{output:context(out)});return out
@@ -166,15 +168,16 @@ export function run(model,job){
  for(const d of q.defs)if(['VAR','TABLE'].includes(d.kind)){if(root.vars.has(upper(d.name))||find(m.tables,d.name))fail('Name collision: '+d.name,d.ast);root.vars.set(upper(d.name),d.kind==='TABLE'?tab(d.ast,root):ev(d.ast,root))}
  if(job.inspect)return {tables:m.tables}
  enabled=true
+ const extra=()=>m.tables.flatMap(t=>t.cols.filter(c=>String(c.id).startsWith('query:')).map(c=>({table:t.id,name:`${t.name}[${c.name}]`,values:c.values})))
  if(q.sets){const results=q.sets.map(({ast,order,start,scalar})=>{
   const first=trace.length,value=ev(ast,root);if(!scalar&&!Array.isArray(value))fail('EVALUATE requires a table',ast);let rows=Array.isArray(value)?value:[{'@Value':value}]
   if(order.length){const compare=(x,y)=>{for(let i=0;i<y.length;i++){const delta=cmp(x[i],y[i],order[i].x)*order[i].dir;if(delta)return delta}return 0},at=start.map(x=>val(x,root));rows=rows.map(r=>({r,k:order.map(o=>val(o.x,row(root,r)))})).sort((x,y)=>compare(x.k,y.k)).filter(x=>compare(x.k,at)>=0).map(x=>x.r)}
   return {rows:rows.map(format),first,end:trace.length}
- });return {results,trace,contexts,profile}}
+ });return {results,trace,contexts,profile,extra:extra()}}
  let base=root;for(const [id,v] of job.filters||[])if(id)base=set(base,id,[v],true)
  function groups(ids,c=base){if(!ids.length)return [[]];const [id,...tail]=ids,x=cols.get(id);if(!x)fail('Select valid matrix fields');const values=distinct(columnRows(find(x.t.cols,x.name),c)).sort((a,b)=>cmp(a,b));if(values.length>200)fail('Axis exceeds 200 members');return values.flatMap(v=>[...(tail.length?groups(tail,set(c,id,[v],true)).map(g=>[v,...g]):[]),[v]])}
  const rows=groups(job.rows),columns=groups(job.columns);if(job.rows.length)rows.push([]);if(job.columns.length)columns.push([]);if(rows.length*columns.length>1000)fail('Matrix exceeds 1000 cells')
  const ast={k:'ref',name:job.measure,src:'Matrix',span:[0,job.measure.length+2]}
  const cells=rows.map(r=>columns.map(g=>{let c=base;r.forEach((v,i)=>c=set(c,job.rows[i],[v],true));g.forEach((v,i)=>c=set(c,job.columns[i],[v],true));const first=trace.length,value=val(ast,c);return {first,end:trace.length,value,context:context(c)}}))
- return {rows,columns,cells,trace,contexts,profile}
+ return {rows,columns,cells,trace,contexts,profile,extra:extra()}
 }
