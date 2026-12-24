@@ -15,7 +15,7 @@ Scope: DAX only. A small tabular model where the user can follow a number back t
 
 Typed column vectors, raw data for rebinding, stable IDs in snapshots, CSV/XLSX, measures, calculated columns, marked dates, one-direction many-to-one edges and model cards. Validate key types, blank/duplicate lookup rows, unmatched facts, ambiguity, cycles and date continuity. Unmatched facts stay in totals. Invalid models remain reviewable; evaluation currently blocks at model level.
 
-**Close with:** load owner Sales, Customer, Product and Date files. Use active OrderDate and inactive ShipDate. Break and repair a lookup, find the exact rows, check the unknown member and reopen `.qd` with identical IDs and edge states. Compare against owner inventory. Fixed decimal precision, complete temporal/culture handling, interactive header mapping and source file line numbers remain open. BIM decimal columns bind as binary numbers, not fixed decimals.
+**Close with:** load owner Sales, Customer, Product and Date files. Use active OrderDate and inactive ShipDate. Break and repair a lookup, find the exact rows, check the unknown member and reopen `.qd` with identical IDs and edge states. Compare against owner inventory. Fixed decimal precision, complete temporal/culture handling, interactive header mapping is in; data file cell locations remain open. BIM decimal columns bind as binary numbers, not fixed decimals.
 
 ### D1 · Query semantics — partial, not certified
 
@@ -27,13 +27,13 @@ Parser spans, DEFINE MEASURE/VAR/TABLE/COLUMN, multiple EVALUATE sets, ORDER BY,
 
 Model, measure and independent query editors, result tabs, matrix axes with second-level subtotals, slicers, keyboard navigation, source previews and inspector. Every cell including totals evaluates separately. Verify root identity, context, actual value, trace bounds and parent order. Edits must invalidate stale results. Visible rows and filter changes must come from runtime data, never a reconstruction from the displayed grid.
 
-**Close with:** compare region × quarter Margin % under two slicers with native values. Confirm non-additive grand totals; follow the actual transition and intermediate rows. Test keyboard focus after recompute, large grids, and screen readers. Trace branches load 150 nodes at a time. Source and trace tables page through the rows each step read, up to 2,000,000 row references per job; computed tables that are not source rows keep 100. Two-axis grid virtualization and full transition/delta explanations are outstanding.
+**Close with:** compare region × quarter Margin % under two slicers with native values. Confirm non-additive grand totals; follow the actual transition and intermediate rows. Test keyboard focus after recompute, large grids, and screen readers. Trace branches load 150 nodes at a time. Source and trace tables page through the rows each step read, up to 2,000,000 row references per job; computed tables that are not source rows keep 100. Transition and modifier steps list their filter changes, and recompute keeps keyboard focus. Two-axis grid virtualization is outstanding and waits on agreed budgets: the matrix stops at 1,000 cells. Screen reader behaviour has not been tested with a reader.
 
 ### D3 · Metadata and review — partial
 
 Browse BIM JSON, selected TMDL documents/folders and supported PBIT DataModelSchema JSON. Retain original text, search measures, follow dependencies in both directions, see unresolved/local references and cycles, lint, preview formatting and export DAX/TMDL/Markdown review snippets with explicit omissions. A lexical reference graph is not a full DAX binder. Never run partitions or connectors.
 
-**Close with:** compare equivalent sanitized native BIM, TMDL and data-free PBIT with 100+ measures, hidden fields, formats, inactive links, unknown properties and unsupported entities. Verify inventory, source paths/locations, references, lint and blocked unbound execution. Reparse exports and compare expressions, reporting loss rather than promising round trips. The synthetic 105-measure test does not prove real template compatibility. TMDL grammar, hierarchy preservation, version detection and template variants remain incomplete.
+**Close with:** compare equivalent sanitized native BIM, TMDL and data-free PBIT with 100+ measures, hidden fields, formats, inactive links, unknown properties and unsupported entities. Verify inventory, source paths/locations, references, lint and blocked unbound execution. Reparse exports and compare expressions, reporting loss rather than promising round trips. The synthetic 105-measure test does not prove real template compatibility. Hierarchies, source locations, compatibility, skipped objects and unread properties are reported, and TMDL export is checked by reparsing. TMDL grammar and template variants remain incomplete.
 
 ### D4 · Depth — counters only, advanced semantics blocked
 

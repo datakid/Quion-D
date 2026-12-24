@@ -4,12 +4,13 @@ Start with [README](README.md), then [docs/PLAN.md](docs/PLAN.md). Work on a bra
 
 ## State
 
-CI covers Chromium, Firefox and WebKit. Exact source paging, the unmatched and duplicate row views, the fixture comparator and the import and filter fixes are in. Read the branch's latest CI run for results.
+CI covers Chromium, Firefox and WebKit. Exact source paging, unmatched and duplicate row views, header mapping, filter change explanations, inventory and loss reporting, the fixture comparator and the import and filter fixes are in. Read the branch's latest CI run for results.
 
 ## Next
 
 1. Native fixtures from the owner (see [fixtures](fixtures/README.md)). D1 and D2 cannot close without them.
 2. Math functions given BLANK currently treat it as 0. Confirm against a native result before changing.
-3. Two-axis grid virtualization, fixed decimal precision, interactive header mapping, TMDL hierarchies.
+3. Fixed decimal precision, temporal and culture handling, and two-axis virtualization once D4 budgets are agreed.
+4. Real BIM, TMDL and PBIT samples from the owner to check import variants.
 
 D4 stays blocked until approved cases exist. Keep the Kit, fonts, vendor files and licenses unchanged.
