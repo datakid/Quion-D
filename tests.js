@@ -1,7 +1,7 @@
 import './apps/d/theme.js'
 import {select} from './apps/d/picker.js'
 import {Runtime} from './vendor/packages/kit-runtime/index.js'
-import {load,empty,sample,starterQuery} from './apps/d/files.js'
+import {render,load,empty,sample,starterQuery} from './apps/d/files.js'
 import {zipFiles} from './vendor/packages/kit-io/index.js'
 import {run} from './engines/dax/run.js'
 import {schema,bind} from './engines/dax/model.js'
@@ -85,6 +85,21 @@ const moved=run(model,{query:'EVALUATE ROW("v", CALCULATE(CALCULATE([Net Sales],
 eq('each step explains its filter change',moved.flatMap(n=>n.delta.map(d=>d.kind+' '+d.target)),['added Customer[Region]','deactivated Date[Date] → Sales[Order Date]','activated Date[Date] → Sales[Ship Date]','replaced Customer[Region]'])
 const iterated=run(model,{query:'EVALUATE ROW("v", SUMX(VALUES(Customer[Region]),[Net Sales]))'}).trace.find(n=>n.name==='Context transition')
 eq('a transition shows the consumed row',iterated.delta.map(d=>d.kind).sort(),['added','consumed'])
+const rich=['table Date','\tcolumn Year','\t\tdataType: int64','\t\tlineageTag: a','','\thierarchy Calendar','\t\tlevel Year','\t\t\tcolumn: Year','','\tmeasure N =','\t\t\tCOUNTROWS(\'Date\')','\t\tlineageTag: b','\t\tkpi','\t\t\ttargetExpression = 1','','role Reader','\tmodelPermission: read'].join('\n')
+const held3=(await load([new File(['database x\n\tcompatibilityLevel: 1567'],'database.tmdl'),new File([rich],'Date.tmdl')],empty())).model
+eq('TMDL compatibility',held3.compatibility,1567)
+eq('TMDL hierarchy is preserved',held3.tables[0].hierarchies,[{name:'Calendar',levels:['Year']}])
+eq('TMDL skipped objects are named with their line',held3.inventory.skipped.map(x=>x.kind+' '+x.where),['kpi Date.tmdl:13','role Date.tmdl:16'])
+eq('TMDL unread properties are counted',held3.inventory.properties.lineageTag,2)
+eq('TMDL source locations',held3.measures[0].source,'Date.tmdl:10')
+const reported=(await load([new File([JSON.stringify({model:{roles:[{name:'R'}],tables:[{name:'T',lineageTag:'z',calculationGroup:{},columns:[{name:'y',dataType:'int64'}],hierarchies:[{name:'H',levels:[{ordinal:1,column:'b'},{ordinal:0,column:'a'}]}],measures:[{name:'M',expression:'1'}]}]}})],'m.bim')],empty())).model
+eq('BIM loss report',[reported.inventory.skipped.map(x=>x.kind),reported.inventory.properties,reported.tables[0].hierarchies[0].levels,reported.measures[0].source],[['role','calculationGroup'],{lineageTag:1},['a','b'],'model/tables/T/measures/M'])
+eq('calculation groups are flagged',schema(reported).issues.some(x=>/Calculation group/.test(x.message)&&x.warning),true)
+const awkward=structuredClone(model);awkward.measures=[{id:'z',table:'Sales',name:"It's ] odd",expr:'\n  VAR a = 1\n  RETURN\n\n      a'}]
+const again=(await load([new File([render(awkward,'','tmdl')],'x.tmdl')],empty())).model
+eq('TMDL export reparses to the same expression',[again.measures[0].name,again.measures[0].expr],["It's ] odd",'VAR a = 1\nRETURN\n\n    a'])
+awkward.measures[0].expr='1\n```\n2'
+try{render(awkward,'','tmdl');eq('lossy TMDL export is refused',true,false)}catch(e){eq('lossy TMDL export is refused',/refused/.test(e.message),true)}
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

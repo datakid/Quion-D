@@ -29,6 +29,7 @@ export function bind(name,data,id,old){
 }
 export function schema(m){
  const cols=new Map,issues=[],ids=new Set, warn=(message,warning=false,table,at)=>issues.push({message,warning,...at&&{table,at}})
+ for(const x of m.inventory?.skipped||[])if(x.kind==='calculationGroup')warn(`Calculation group at ${x.where} is not applied to results`,true)
  function check(a){const names=new Set;for(const x of a){if(!x.id||ids.has(x.id)||!x.name||names.has(upper(x.name)))fail('Duplicate or missing identity: '+x.name);ids.add(x.id);names.add(upper(x.name))}}
  check(m.tables);check(m.measures)
  for(const t of m.tables){check(t.cols);if(t.n!=null&&(!Number.isInteger(t.n)||t.n<0||t.n>50000))fail('Invalid row count: '+t.name);if(t.n==null)warn(t.name+': data not bound');for(const c of t.cols){cols.set(c.id,{...c,t});if(t.n!=null&&!c.expr&&c.values?.length!==t.n)fail('Invalid vector '+c.name)}}
