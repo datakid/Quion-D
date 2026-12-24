@@ -110,6 +110,9 @@ const per=new Map;for(const [k,v] of facts)per.set(k,(per.get(k)||0)+v)
 const expected=[0,1,2,3,4].map(r=>Array.from({length:200},(_,i)=>per.get(i*5+r)).reduce((a,b)=>a+b,0)/200)
 let scaled;try{scaled=run(wide,{measure:'Average',rows:['wcc1'],columns:[]})}catch(e){scaled={error:e.message}}
 eq('a measure iterated over 50,000 facts completes exactly',[scaled.error??null,scaled.cells?.slice(1,6).map(x=>x[0].value)],[null,expected])
+const dotted=['table Sales',"\tcolumn 'Unit.Id'",'\t\tdataType: int64','',"table 'My.Dim'","\tcolumn 'Unit.Id'",'\t\tdataType: int64','','relationship r',"\tfromColumn: Sales.'Unit.Id'","\ttoColumn: 'My.Dim'.'Unit.Id'"].join('\n')
+const linked=(await load([new File([dotted],'m.tmdl')],empty())).model
+eq('quoted names with dots keep their relationship',[linked.rels[0].from,linked.rels[0].to],linked.tables.map(t=>t.cols[0].id))
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

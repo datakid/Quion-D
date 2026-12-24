@@ -44,7 +44,7 @@ export function tmdl(files){const tables=[],relationships=[],inventory={variant:
    if(block){const at=i,body=deeper(depth(line)),name=named(block[2]);if(block[1]==='hierarchy'&&t)(t.hierarchies||=[]).push(hierarchy(name,body));else inventory.skipped.push({kind:block[1],name,where:file+':'+(at+1)});if(/^(partition|hierarchy|role|perspective|expression)$/i.test(block[1]))obj=null;continue}
    const prop=obj&&line.match(property)
    if(!prop){const unread=obj&&line.match(/^\s*([A-Za-z]\w*)\s*(?::|$)/);if(unread)tally(inventory.properties,unread[1]);continue}
-   const [,k,v]=prop;if(['fromColumn','toColumn'].includes(k)){const dot=v.lastIndexOf('.');obj[k.replace('Column','Table')]=clean(v.slice(0,dot));obj[k]=clean(v.slice(dot+1))}else obj[k]=v==='false'?false:v??true
+   const [,k,v]=prop;if(['fromColumn','toColumn'].includes(k)){const path=v.trim().match(/^('(?:[^']|'')*'|[^.']+)\.(.+)$/);if(path){obj[k.replace('Column','Table')]=clean(path[1]);obj[k]=clean(path[2])}}else obj[k]=v==='false'?false:v??true
   }
  }return {model:{tables,relationships,culture},compatibilityLevel:compatibility,inventory}
 }
