@@ -51,6 +51,10 @@ const restored=await load([new File([JSON.stringify({version:'quion-d:1',model,q
 const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['code','amount'],['A',5]]),'Items');const xl=new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],'demo.xlsx');eq('workbook worker',(await load([xl],empty())).sheets[0].table.rows,[['A',5]])
 check('CALCULATE(CALCULATE([S],D[k]=2,REMOVEFILTERS(D[name])),D[name]="Red")',6)
 for(const [q,v] of [['ISBLANK(-BLANK())',true],['ISBLANK(BLANK()||BLANK())',true],['ISBLANK(BLANK()&&BLANK())',true],['ISBLANK(OR(BLANK(),BLANK()))',true],['FALSE()||BLANK()',false],['TRUE()&&BLANK()',false]])check(q,v)
+const types=async text=>(await request(await load([new File([text],'G.csv')],empty()),'model').catch(e=>({model:{tables:[{cols:[{type:e.message}]}]}}))).model.tables[0].cols.map(x=>x.type)
+eq('long ids and impossible dates stay text',await types('id,d\n12345678901234567890,2025-02-30'),['text','text'])
+const dec=await load([new File([JSON.stringify({model:{tables:[{name:'T',columns:[{name:'RowNumber-1',type:'rowNumber',dataType:'int64'},{name:'x',dataType:'decimal'}]}]}})],'d.bim')])
+eq('BIM decimal and row number',dec.model.tables[0].cols.map(x=>[x.name,x.type]),[['x','number']])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

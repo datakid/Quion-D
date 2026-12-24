@@ -1,18 +1,19 @@
 export const upper=x=>String(x).toUpperCase(), key=x=>typeof x==='string'?upper(x):x
 export function fail(message,n){throw Object.assign(Error(message),{span:n?.span,source:n?.src})}
 export const find=(list,name)=>list.find(x=>upper(x.name)===upper(name))
+export const isDate=x=>/^\d{4}-\d\d-\d\d(T00:00:00.000Z)?$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===String(x).slice(0,10)
 export const infer=a=>{
  const v=a.filter(x=>x!=null&&x!=='');if(!v.length)return 'text'
  if(v.every(x=>/^(true|false)$/i.test(x)))return 'boolean'
- if(v.every(x=>/^\d{4}-\d\d-\d\d(T00:00:00.000Z)?$/.test(x)))return 'date'
- if(v.every(x=>/^-?(0|[1-9]\d*)(\.\d+)?$/.test(x)))return v.every(x=>Number.isSafeInteger(+x))?'integer':'number'
+ if(v.every(isDate))return 'date'
+ if(v.every(x=>/^-?(0|[1-9]\d*)(\.\d+)?$/.test(x)))return v.some(x=>!String(x).includes('.')&&!Number.isSafeInteger(+x))?'text':v.every(x=>Number.isSafeInteger(+x))?'integer':'number'
  return 'text'
 }
 export function cast(x,type){
  if(x==null||x==='')return null
  if(type==='text')return String(x)
  if(type==='boolean'&&/^(true|false)$/i.test(x))return upper(x)==='TRUE'
- if(type==='date'&&/^\d{4}-\d\d-\d\d(T00:00:00.000Z)?$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x.slice(0,10))return x.slice(0,10)
+ if(type==='date'&&isDate(x))return x.slice(0,10)
  if(['integer','number'].includes(type)&&/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(x)&&Number.isFinite(+x)&&(!Number.isInteger(+x)||Number.isSafeInteger(+x))&&(type==='number'||Number.isInteger(+x)))return +x
  fail(`Cannot bind ${x} as ${type}`)
 }
