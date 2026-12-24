@@ -58,7 +58,7 @@ export function run(model,job){
    if(a.k==='call'&&['ALL','REMOVEFILTERS','USERELATIONSHIP'].includes(a.name)){mods.push(a);continue}
    const keep=a.k==='call'&&a.name==='KEEPFILTERS';if(keep)a=a.args[0]
    if(a.k==='op'&&['=','==','<>','<','>','<=','>='].includes(a.op)){
-    const x=col(a.x),rhs=val(a.y,c),values=distinct(columnRows(x,remove(c,[a.x],a))).filter(v=>op(a,v,rhs));pred.push({x,values,keep,a})
+    const x=col(a.x),rhs=val(a.y,c),values=distinct(columnRows(x,{...c,filters:root.filters})).filter(v=>op(a,v,rhs));pred.push({x,values,keep,a})
    }else if(a.k==='call'&&['VALUES','DISTINCT'].includes(a.name)){const x=col(a.args[0]);pred.push({x,values:tab(a,c).map(r=>r[x.id]),keep,a})}
    else fail('Unsupported CALCULATE filter: '+(a.name||a.op||a.k),a)
   }
