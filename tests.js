@@ -100,6 +100,10 @@ const again=(await load([new File([render(awkward,'','tmdl')],'x.tmdl')],empty()
 eq('TMDL export reparses to the same expression',[again.measures[0].name,again.measures[0].expr],["It's ] odd",'VAR a = 1\nRETURN\n\n    a'])
 awkward.measures[0].expr='1\n```\n2'
 try{render(awkward,'','tmdl');eq('lossy TMDL export is refused',true,false)}catch(e){eq('lossy TMDL export is refused',/refused/.test(e.message),true)}
+for(const [name,query,part] of [['time intelligence','EVALUATE ROW("v",TOTALYTD([S],D[k]))','TOTALYTD'],['unsupported modifier','EVALUATE ROW("v",CALCULATE([S],CROSSFILTER(F[k],D[k],BOTH)))','CROSSFILTER'],['wrong argument count','EVALUATE ROW("v",DIVIDE(1))','DIVIDE'],['duplicate definition','DEFINE MEASURE F[A]=1 MEASURE F[A]=2 EVALUATE ROW("v",[A])','A'],['unknown column','EVALUATE ROW("v",SUM(F[nope]))','nope'],['mixed comparison','EVALUATE ROW("v","a">1)','>']]){
+ let failed;try{run(m,{query})}catch(e){failed=e}
+ eq('refusal points at its source · '+name,[!!failed,!!failed?.span,failed?.span?query.slice(...failed.span).includes(part):false],[true,true,true])
+}
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
