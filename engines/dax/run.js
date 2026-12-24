@@ -135,7 +135,10 @@ export function run(model,job){
     const mean=clean.reduce((a,b)=>a+b,0)/clean.length,variance=clean.reduce((sum,x)=>sum+(x-mean)**2,0)/(clean.length-Number(fn.endsWith('S')))
     return fn.startsWith('VAR')?variance:Math.sqrt(variance)
    }
-   if(fn==='PRODUCT')return clean.reduce((a,b)=>a*b,1);return clean.reduce((a,b)=>a+b,0)/(fn==='AVERAGE'?clean.length:1)
+   if(fn==='PRODUCT')return clean.reduce((a,b)=>a*b,1)
+   const source=f.endsWith('X')?b:a,fixed=source?.k==='ref'&&source.table&&find(find(m.tables,source.table)?.cols||[],source.name)?.type==='decimal'
+   const total=clean.reduce((a,b)=>a+(fixed?Math.round(b*1e4):b),0);if(fixed&&!Number.isSafeInteger(total))fail('Fixed decimal total is too large: '+f,n)
+   return total/(fixed?1e4:1)/(fn==='AVERAGE'?clean.length:1)
   }
   if(f==='TOPN'){const count=V(a),dir=A[3]?.k==='name'?({ASC:1,DESC:-1})[upper(A[3].name)]:A[3]?[ -1,1 ][Number(V(A[3]))]:-1;if(!dir||!Number.isInteger(count))fail('Unsupported TOPN order/count',n);if(count<=0)return [];const list=tab(b,c).map(r=>({r,v:val(d,row(c,r))})).sort((x,y)=>dir*cmp(x.v,y.v,n));return list.filter((x,i)=>i<count||!cmp(x.v,list[count-1].v,n)).map(x=>x.r)}
   if(f==='GENERATESERIES'){if(!b)fail('GENERATESERIES requires end',n);const start=V(a),end=V(b),step=d?V(d):1;if(![start,end,step].every(Number.isSafeInteger)||step<=0||(end-start)/step>50000)fail('Unsupported series',n);return Array.from({length:Math.max(0,Math.floor((end-start)/step)+1)},(_,i)=>({'@Value':start+i*step}))}

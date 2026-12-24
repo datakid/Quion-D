@@ -14,13 +14,14 @@ export function cast(x,type){
  if(type==='text')return String(x)
  if(type==='boolean'&&/^(true|false)$/i.test(x))return upper(x)==='TRUE'
  if(type==='date'&&isDate(x))return x.slice(0,10)
+ if(type==='decimal'){const v=cast(x,'number'),fixed=+v.toFixed(4);if(Math.abs(fixed-v)>Math.abs(v)*1e-15||Math.abs(fixed)>9e11)fail(`Cannot bind ${x} as fixed decimal: four places, up to 900 billion`);return fixed}
  if(['integer','number'].includes(type)&&/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(x)&&Number.isFinite(+x)&&(!Number.isInteger(+x)||Number.isSafeInteger(+x))&&(type==='number'||Number.isInteger(+x)))return +x
  fail(`Cannot bind ${x} as ${type}`)
 }
 export function bind(name,data,id,old){
  const {columns,rows}=data
  const cols=columns.map((name,i)=>{
-  const raw=rows.map(r=>r[i]??null),prior=find(old?.cols||[],name),type=prior?.type||infer(raw)
+  const raw=rows.map(r=>r[i]??null),prior=find(old?.cols||[],name),type=data.types?.[i]||prior?.type||infer(raw)
   if(prior?.expr)fail('Calculated field collision: '+name)
   return {...prior,id:prior?.id||(old?id+'new:'+encodeURIComponent(name):id+'c'+i),name,type,raw,values:raw.map(x=>cast(x,type))}
  })

@@ -37,6 +37,7 @@ try{
  await page.click('#content button:has-text("Bind data")')
  expect('a missing header is asked for',(await page.textContent('#content [role=alert]')).includes('choose a header for Region'))
  await page.click('#content [data-picker]');await page.click('.choices >> text=Area')
+ await page.click('#content summary');expect('types are previewed before binding',(await page.textContent('#content details')).includes('Keep · integer'))
  await page.screenshot({path:`shots/${engine}-mapping.png`})
  await page.click('#content button:has-text("Bind data")');await page.waitForSelector('#dialog[open]',{state:'detached',timeout:10000}).catch(()=>{})
  await page.waitForSelector('#tabs button[aria-current="page"]:has-text("Model"), #tabs button.active:has-text("Model")',{timeout:5000}).catch(()=>{})

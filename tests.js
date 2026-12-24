@@ -56,12 +56,12 @@ for(const [q,v] of [['ISBLANK(-BLANK())',true],['ISBLANK(BLANK()||BLANK())',true
 const types=async text=>(await request(await load([new File([text],'G.csv')],empty()),'model').catch(e=>({model:{tables:[{cols:[{type:e.message}]}]}}))).model.tables[0].cols.map(x=>x.type)
 eq('long ids and impossible dates stay text',await types('id,d\n12345678901234567890,2025-02-30'),['text','text'])
 const dec=await load([new File([JSON.stringify({model:{tables:[{name:'T',columns:[{name:'RowNumber-1',type:'rowNumber',dataType:'int64'},{name:'x',dataType:'decimal'}]}]}})],'d.bim')])
-eq('BIM decimal and row number',dec.model.tables[0].cols.map(x=>[x.name,x.type]),[['x','number']])
+eq('BIM decimal and row number',dec.model.tables[0].cols.map(x=>[x.name,x.type]),[['x','decimal']])
 const source=['table Sales','\tmeasure Net =','\t\t\tVAR x = 1','\t\t\tRETURN x','\t\tformatString: 0','\t\tdataCategory: Uncategorized','','\t/// Second measure','\tmeasure Gross = SUM(Sales[a])','\t\tannotation Note = x','\t\tisHidden','','\tmeasure Shape = VAR y = 2','\t\t\tRETURN y','','\tmeasure Fenced = ```','\t\t\t1 +','\t\t\t    2','\t\t\t```','','\tcolumn a','\t\tdataType: decimal','\t\tisKey','\t\tsortByColumn: a','','\tcolumn b = Sales[a] * 2','\t\tdataType: double','\t\tdataCategory: X','','\tpartition p = m','\t\tmode: import','\t\tsource =','\t\t\t\tlet','\t\t\t\tin 1'].join('\n')
 const deep=(await load([new File([source],'Sales.tmdl')])).model
 eq('TMDL expressions stop at properties',deep.measures.map(x=>x.expr),['VAR x = 1\nRETURN x','SUM(Sales[a])','VAR y = 2\nRETURN y','1 +\n    2'])
 eq('TMDL property after annotation',deep.measures[1].hidden,true)
-eq('TMDL columns',deep.tables[0].cols.map(x=>[x.name,x.type,x.expr??null]),[['a','number',null],['b','number','Sales[a] * 2']])
+eq('TMDL columns',deep.tables[0].cols.map(x=>[x.name,x.type,x.expr??null]),[['a','decimal',null],['b','number','Sales[a] * 2']])
 const pick=(node,col)=>Array.from(node.at||[],i=>col.values[i]),money=model.tables[0].cols.find(x=>x.name==='Revenue')
 const source2=run(model,{measure:'Gross Sales',rows:[],columns:[]}),read=source2.trace.find(n=>n.preview)
 eq('source rows are addressable past the preview',[read.count,read.preview.length,read.at?.length],[240,100,240])
@@ -117,6 +117,11 @@ eq('quoted names with dots keep their relationship',[linked.rels[0].from,linked.
 const odd=['1','"a"','BLANK()','F','F[v]','D[name]','[S]'],shapes=[[],...odd.map(a=>[a]),...odd.flatMap(a=>odd.map(b=>[a,b]))],unclean=[]
 for(const name of Array.isArray(functions)?functions:Object.keys(functions))for(const given of shapes){const query=`EVALUATE ROW("v", ${name}(${given}))`;try{run(m,{query})}catch(e){if(e instanceof TypeError||e instanceof RangeError||!e.span)unclean.push(query+' · '+e.message)}}
 eq('every recognized name answers or refuses with a location',unclean.slice(0,5),[])
+const cents=(type,text)=>{const t=bind('P',{columns:['v'],rows:text.map(v=>[v]),types:[type]},'p'+type);return run({name:'p',tables:[t],rels:[],measures:[]},{query:'EVALUATE ROW("s",SUM(P[v]),"x",SUMX(P,P[v]),"a",AVERAGE(P[v]))'}).results[0].rows[0]}
+eq('binary numbers drift',cents('number',['0.1','0.2']).s===0.3,false)
+eq('fixed decimals add exactly',cents('decimal',['0.1','0.2']),{s:0.3,x:0.3,a:0.15})
+eq('float noise still binds',cents('decimal',['19.990000000000002','0']).s,19.99)
+for(const bad of ['0.00001','1e12']){let message='';try{cents('decimal',[bad])}catch(e){message=e.message}eq('fixed decimal refuses '+bad,/fixed decimal/.test(message),true)}
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
