@@ -8,6 +8,7 @@ export function op(n,a,b){const s=n.op
  if(s==='==')return key(a)===key(b)
  if(['=','<>','>','<','>=','<='].includes(s)){const d=cmp(a,b,n);return {'=':!d,'<>':!!d,'>':d>0,'<':d<0,'>=':d>=0,'<=':d<=0}[s]}
  if(s==='&')return str(a)+str(b)
+ if((s==='&&'||s==='||')&&a===null&&b===null)return null
  if(s==='&&'||s==='||')return s==='&&'?bool(a,n)&&bool(b,n):bool(a,n)||bool(b,n)
  if(a===null&&b===null||s==='*'&&(a===null||b===null)||s==='/'&&a===null)return null
  const x=num(a,n),y=num(b,n);return ({'+':()=>x+y,'-':()=>x-y,'*':()=>x*y,'/':()=>x/y,'^':()=>x**y})[s]()

@@ -71,7 +71,7 @@ export function run(model,job){
  }
  function evaluate(n,c){const f=n.name,A=n.args||[],[a,b,d]=A,V=x=>val(x,c)
   switch(n.k){case 'lit':return n.value
-   case 'op':return op(n,V(n.x),V(n.y));case 'unary':return (n.op==='-'?-1:1)*num(V(n.x),n)
+   case 'op':return op(n,V(n.x),V(n.y));case 'unary':{const v=V(n.x);return v===null?null:(n.op==='-'?-1:1)*num(v,n)}
    case 'let':{const vars=new Map(c.vars),local=new Set;for(const [name,v] of n.defs){if(local.has(upper(name)))fail('Duplicate VAR '+name,n);local.add(upper(name));vars.set(upper(name),ev(v,{...c,vars}))}return ev(n.body,{...c,vars})}
    case 'name':if(c.vars.has(upper(f)))return c.vars.get(upper(f));return visible(table(f,n),c)
    case 'ref':{
