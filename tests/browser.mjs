@@ -1,0 +1,40 @@
+import {createServer} from 'node:http'
+import {readFile,mkdir} from 'node:fs/promises'
+import {createRequire} from 'node:module'
+import {extname,resolve,sep} from 'node:path'
+const require=createRequire(resolve(process.env.PW_DIR||'.','package.json')),engine=process.argv[2]||'chromium'
+const playwright=require(process.env.CHROME_PATH?'playwright-core':'playwright'),root=process.cwd()
+const types={'.js':'text/javascript','.mjs':'text/javascript','.html':'text/html; charset=utf-8','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.woff2':'font/woff2'}
+const server=createServer(async(req,res)=>{try{let path=decodeURIComponent(new URL(req.url,'http://x').pathname);if(path==='/')path='/index.html';const file=resolve(root,'.'+path);if(!file.startsWith(root+sep))throw Error('outside root');const body=await readFile(file);res.writeHead(200,{'content-type':types[extname(file)]||'application/octet-stream'});res.end(body)}catch{res.writeHead(404);res.end()}})
+await new Promise(done=>server.listen(0,'127.0.0.1',done))
+const url=`http://127.0.0.1:${server.address().port}/`,failures=[]
+const escape=s=>String(s).replaceAll('%','%25').replaceAll('\n','%0A')
+const fail=s=>{failures.push(s);console.log(`::error title=${engine}::${escape(s)}`)}
+const expect=(name,ok)=>{if(!ok)fail(name)}
+await mkdir('shots',{recursive:true})
+const browser=await playwright[engine].launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']}:{})
+try{
+ const page=await browser.newPage()
+ page.on('pageerror',e=>fail('page error: '+e.message))
+ await page.goto(url+'tests.html')
+ await page.waitForSelector('#log.done',{state:'attached',timeout:120000})
+ const lines=(await page.textContent('#log')).split('\n')
+ for(const line of lines)if(/^(FAIL|STOP)/.test(line))fail(line)
+ const summary=lines.filter(Boolean).at(-1);console.log(`::notice title=${engine} summary::${summary}`)
+ for(const [width,height,name] of [[1280,800,'desktop'],[390,844,'phone']]){
+  await page.setViewportSize({width,height});await page.goto(url)
+  await page.waitForSelector('.matrix td.selected',{timeout:60000})
+  expect(name+' starting value',(await page.textContent('.matrix td.selected'))==='55,750')
+  await page.screenshot({path:`shots/${engine}-${name}-matrix.png`})
+  for(const tab of ['Query','Model','Review','Matrix']){
+   await page.click(`#tabs button:has-text("${tab}")`)
+   if(tab==='Query'){await page.click('button:has-text("Run query")');await page.waitForSelector('.resultbar button',{timeout:60000})}
+   if(tab==='Matrix')await page.waitForSelector('.matrix td.selected',{timeout:60000})
+   expect(`${name} ${tab} has no page overflow`,await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+   await page.screenshot({path:`shots/${engine}-${name}-${tab.toLowerCase()}.png`})
+  }
+ }
+}catch(e){fail(e.message)}
+await browser.close();server.close()
+console.log(`${engine}: ${failures.length} failures`)
+process.exit(failures.length?1:0)
