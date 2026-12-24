@@ -4,7 +4,7 @@ Start with [README](README.md), then [docs/PLAN.md](docs/PLAN.md). Work on a bra
 
 ## State
 
-CI covers Chromium, Firefox and WebKit. Exact source paging, unmatched and duplicate row views, header mapping, filter change explanations, inventory and loss reporting, the fixture comparator and the import and filter fixes are in. Read the branch's latest CI run for results.
+CI covers Chromium, Firefox and WebKit, on pull requests and pushes to `main`. Exact source paging, unmatched and duplicate row views, header mapping, filter change explanations, inventory and loss reporting, the fixture comparator and the import and filter fixes are in. Read the branch's latest CI run for results.
 
 ## Next
 
