@@ -1,3 +1,4 @@
+import {changes} from './delta.js'
 import {schema,find,key,upper,fail,infer} from './model.js'
 import {parse} from './parser.js'
 import {simple,op,num,bool,scalar,cmp} from './scalars.js'
@@ -34,7 +35,7 @@ export function run(model,job){
  function columnRows(x,c,unknown=true){ensure(x);return visible(cols.get(x.id).t,c,unknown).map(r=>r[x.id])}
  let trace=[],contexts=[],contextMap=new WeakMap,parent=null,enabled=false,steps=0,samples=0
  function context(c){if(contextMap.has(c))return contextMap.get(c);const id=contexts.length;contextMap.set(c,id);contexts.push({filters:[...c.filters].map(([id,v])=>[label(id),[...v]]),rows:c.rows.map(format),paths:c.active.map(e=>label(e.b.id)+' → '+label(e.a.id))});return id}
- function log(name,c,n,extra={}){if(!enabled)return null;if(++steps>80000)fail('Trace budget exceeded; narrow selection',n);const a={id:trace.length,parent,name,context:context(c),span:n?.span,source:n?.src,...extra};trace.push(a);return a}
+ function log(name,c,n,extra={}){if(!enabled)return null;if(++steps>80000)fail('Trace budget exceeded; narrow selection',n);const a={id:trace.length,parent,name,context:context(c),span:n?.span,source:n?.src,...extra};if(a.output!=null)a.delta=changes(contexts[a.context],contexts[a.output]);trace.push(a);return a}
  const located=new WeakMap;let indexed=0
  function locate(rows){if(located.has(rows))return located.get(rows);const first=origin.get(rows[0]);if(!first||indexed+rows.length>2000000)return {};const at=new Uint32Array(rows.length);for(let i=0;i<rows.length;i++){const o=origin.get(rows[i]);if(o?.[0]!==first[0])return {};at[i]=o[1]}indexed+=rows.length;const out={table:first[0],at};located.set(rows,out);return out}
  function snapshot(rows){if((samples+=Math.min(100,rows.length))>180000)fail('Intermediate table budget exceeded');profile.previewRows=samples;return {count:rows.length,preview:rows.slice(0,100).map(format),...locate(rows)}}

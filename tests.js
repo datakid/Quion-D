@@ -81,6 +81,10 @@ eq('cell traces tile the run',held.cells.flat().every((x,i,all)=>x.first===(i?al
 const stale=request({model:m,job:{query:'[S]'}}).catch(e=>e.message),edited=structuredClone(m);edited.measures[0].expr='COUNTROWS(F)'
 const fresh=await request({model:edited,job:{query:'[S]'}})
 eq('an edit cancels the running job and only its result arrives',[await stale,fresh.results[0].rows[0].Value],['Cancelled',4])
+const moved=run(model,{query:'EVALUATE ROW("v", CALCULATE(CALCULATE([Net Sales],Customer[Region]="West",USERELATIONSHIP(Sales[Ship Date],\'Date\'[Date])),Customer[Region]="East"))'}).trace.filter(n=>n.delta)
+eq('each step explains its filter change',moved.flatMap(n=>n.delta.map(d=>d.kind+' '+d.target)),['added Customer[Region]','deactivated Date[Date] → Sales[Order Date]','activated Date[Date] → Sales[Ship Date]','replaced Customer[Region]'])
+const iterated=run(model,{query:'EVALUATE ROW("v", SUMX(VALUES(Customer[Region]),[Net Sales]))'}).trace.find(n=>n.name==='Context transition')
+eq('a transition shows the consumed row',iterated.delta.map(d=>d.kind).sort(),['added','consumed'])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

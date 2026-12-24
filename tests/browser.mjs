@@ -22,6 +22,8 @@ try{
  for(const line of lines)if(/^(FAIL|STOP)/.test(line))fail(line)
  const summary=lines.filter(Boolean).at(-1);console.log(`::notice title=${engine} summary::${summary}`)
  await page.setViewportSize({width:1280,height:800});await page.goto(url);await page.waitForSelector('.matrix td.selected',{timeout:60000})
+ await page.click('.matrix td.selected');await page.keyboard.press('ArrowRight');await page.keyboard.press('Control+Enter')
+ await page.waitForFunction(()=>document.activeElement?.matches('.matrix td.selected')&&document.activeElement.textContent!=='55,750',null,{timeout:30000}).catch(()=>fail('keyboard focus returns to the chosen cell after recompute'))
  await page.click('.matrix tbody tr:last-child td:last-child')
  await page.click('.source .pager button:has-text("Next")')
  expect('source paging reaches row 101',(await page.textContent('.source .pager small')).startsWith('Rows 101–200 of 240'))
