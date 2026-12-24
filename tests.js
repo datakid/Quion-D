@@ -6,6 +6,7 @@ import {zipFiles} from './vendor/packages/kit-io/index.js'
 import {run} from './engines/dax/run.js'
 import {schema,bind} from './engines/dax/model.js'
 import {verify,compare} from './engines/dax/compare.js'
+import {functions} from './engines/dax/parser.js'
 const out=document.getElementById('log');let count=0,failed=0
 function log(s){out.textContent+=s+'\n';console.log(s)}
 function eq(desc,a,b){count++;if(JSON.stringify(a)!==JSON.stringify(b)){failed++;log(`FAIL ${desc}: ${JSON.stringify(a)} expected ${JSON.stringify(b)}`)}else out.textContent+='OK '+desc+'\n'}
@@ -113,6 +114,9 @@ eq('a measure iterated over 50,000 facts completes exactly',[scaled.error??null,
 const dotted=['table Sales',"\tcolumn 'Unit.Id'",'\t\tdataType: int64','',"table 'My.Dim'","\tcolumn 'Unit.Id'",'\t\tdataType: int64','','relationship r',"\tfromColumn: Sales.'Unit.Id'","\ttoColumn: 'My.Dim'.'Unit.Id'"].join('\n')
 const linked=(await load([new File([dotted],'m.tmdl')],empty())).model
 eq('quoted names with dots keep their relationship',[linked.rels[0].from,linked.rels[0].to],linked.tables.map(t=>t.cols[0].id))
+const odd=['1','"a"','BLANK()','F','F[v]','D[name]','[S]'],shapes=[[],...odd.map(a=>[a]),...odd.flatMap(a=>odd.map(b=>[a,b]))],unclean=[]
+for(const name of Array.isArray(functions)?functions:Object.keys(functions))for(const given of shapes){const query=`EVALUATE ROW("v", ${name}(${given}))`;try{run(m,{query})}catch(e){if(e instanceof TypeError||e instanceof RangeError||!e.span)unclean.push(query+' · '+e.message)}}
+eq('every recognized name answers or refuses with a location',unclean.slice(0,5),[])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
