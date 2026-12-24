@@ -5,6 +5,7 @@ import {load,empty,sample,starterQuery} from './apps/d/files.js'
 import {zipFiles} from './vendor/packages/kit-io/index.js'
 import {run} from './engines/dax/run.js'
 import {schema,bind} from './engines/dax/model.js'
+import {verify,compare} from './engines/dax/compare.js'
 const out=document.getElementById('log');let count=0,failed=0
 function log(s){out.textContent+=s+'\n';console.log(s)}
 function eq(desc,a,b){count++;if(JSON.stringify(a)!==JSON.stringify(b)){failed++;log(`FAIL ${desc}: ${JSON.stringify(a)} expected ${JSON.stringify(b)}`)}else out.textContent+='OK '+desc+'\n'}
@@ -70,6 +71,16 @@ eq('every duplicate lookup row is listed',schema(dup).issues.find(x=>/duplicate 
 eq('unmatched rows are listed',schema(m).issues.find(x=>x.warning)?.at,[3])
 const defined=run(model,{query:'DEFINE COLUMN Sales[Twice]=Sales[Quantity]*2 EVALUATE FILTER(Sales,Sales[Twice]>0)'})
 eq('query columns travel with addressed rows',[defined.extra?.[0]?.name,defined.extra?.[0]?.values.length],['Sales[Twice]',240])
+eq('comparator separates blank, zero and type',compare([{a:0,b:'1'}],[{a:null,b:1}]).length,2)
+eq('comparator tolerance is relative',compare([{a:1000.001}],[{a:1000}],1e-5),[])
+try{verify({version:'quion-d-fixture:1',name:'x',provenance:{kind:'native',source:'y'},model:{tables:[]},cases:[]});eq('native needs its environment',true,false)}catch(e){eq('native needs its environment',e.message.includes('build, compatibility, locale, timeZone'),true)}
+for(const file of await (await fetch('./fixtures/index.json')).json()){const fixture=await (await fetch('./fixtures/'+file)).json();for(const x of verify(fixture))eq(`${fixture.provenance.kind} · ${x.name}`,x.differences,[])}
+const held=run(model,{measure:'Margin %',rows:['cc1'],columns:['dc1']})
+eq('every cell trace is self contained',held.cells.flat().every(x=>held.trace.slice(x.first,x.end).every((n,i)=>n.id===x.first+i&&(i?n.parent>=x.first&&n.parent<n.id:n.parent===null))),true)
+eq('cell traces tile the run',held.cells.flat().every((x,i,all)=>x.first===(i?all[i-1].end:0))&&held.cells.at(-1).at(-1).end===held.trace.length,true)
+const stale=request({model:m,job:{query:'[S]'}}).catch(e=>e.message),edited=structuredClone(m);edited.measures[0].expr='COUNTROWS(F)'
+const fresh=await request({model:edited,job:{query:'[S]'}})
+eq('an edit cancels the running job and only its result arrives',[await stale,fresh.results[0].rows[0].Value],['Cancelled',4])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

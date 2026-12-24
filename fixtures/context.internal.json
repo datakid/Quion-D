@@ -1,0 +1,142 @@
+{
+ "version": "quion-d-fixture:1",
+ "name": "Filter context invariants",
+ "provenance": {
+  "kind": "internal",
+  "source": "Hand-worked from the rows in this file, not a native result"
+ },
+ "model": {
+  "tables": [
+   {
+    "name": "Sales",
+    "columns": [
+     "Product",
+     "Amount"
+    ],
+    "rows": [
+     [
+      1,
+      10
+     ],
+     [
+      1,
+      20
+     ],
+     [
+      2,
+      5
+     ],
+     [
+      9,
+      7
+     ]
+    ]
+   },
+   {
+    "name": "Product",
+    "columns": [
+     "Product",
+     "Colour",
+     "Size"
+    ],
+    "rows": [
+     [
+      1,
+      "Red",
+      "S"
+     ],
+     [
+      2,
+      "Blue",
+      "L"
+     ]
+    ]
+   }
+  ],
+  "relationships": [
+   [
+    "Sales[Product]",
+    "Product[Product]",
+    true
+   ]
+  ],
+  "measures": [
+   [
+    "Sales",
+    "Total",
+    "SUM(Sales[Amount])"
+   ]
+  ]
+ },
+ "cases": [
+  {
+   "name": "unmatched facts stay in the total",
+   "query": "EVALUATE ROW(\"v\", [Total])",
+   "expect": [
+    [
+     {
+      "v": 42
+     }
+    ]
+   ]
+  },
+  {
+   "name": "a column filter replaces the outer one",
+   "query": "EVALUATE ROW(\"v\", CALCULATE(CALCULATE([Total],Product[Colour]=\"Blue\"),Product[Colour]=\"Red\"))",
+   "expect": [
+    [
+     {
+      "v": 5
+     }
+    ]
+   ]
+  },
+  {
+   "name": "keepfilters intersects",
+   "query": "EVALUATE ROW(\"v\", CALCULATE(CALCULATE([Total],KEEPFILTERS(Product[Colour]=\"Blue\")),Product[Colour]=\"Red\"))",
+   "expect": [
+    [
+     {
+      "v": null
+     }
+    ]
+   ]
+  },
+  {
+   "name": "removing a sibling filter frees the predicate",
+   "query": "EVALUATE ROW(\"v\", CALCULATE(CALCULATE([Total],Product[Colour]=\"Blue\",REMOVEFILTERS(Product[Size])),Product[Size]=\"S\"))",
+   "expect": [
+    [
+     {
+      "v": 5
+     }
+    ]
+   ]
+  },
+  {
+   "name": "groups include the unknown member",
+   "query": "EVALUATE SUMMARIZECOLUMNS(Product[Colour],\"Total\",[Total]) ORDER BY Product[Colour]",
+   "expect": [
+    [
+     {
+      "Product[Colour]": null,
+      "Total": 7
+     },
+     {
+      "Product[Colour]": "Blue",
+      "Total": 5
+     },
+     {
+      "Product[Colour]": "Red",
+      "Total": 30
+     }
+    ]
+   ]
+  },
+  {
+   "name": "unsupported time intelligence is refused",
+   "query": "EVALUATE ROW(\"v\", TOTALYTD([Total],Product[Colour]))",
+   "refuse": "Unsupported function"
+  }
+ ]
+}

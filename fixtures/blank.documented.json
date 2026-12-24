@@ -1,0 +1,155 @@
+{
+ "version": "quion-d-fixture:1",
+ "name": "Blank and conversion behaviour",
+ "provenance": {
+  "kind": "documented",
+  "source": "https://learn.microsoft.com/en-us/analysis-services/tabular-models/data-types-supported-ssas-tabular"
+ },
+ "model": {
+  "tables": []
+ },
+ "cases": [
+  {
+   "name": "blank plus blank",
+   "query": "EVALUATE ROW(\"v\", BLANK()+BLANK())",
+   "expect": [
+    [
+     {
+      "v": null
+     }
+    ]
+   ]
+  },
+  {
+   "name": "blank plus number",
+   "query": "EVALUATE ROW(\"v\", BLANK()+5)",
+   "expect": [
+    [
+     {
+      "v": 5
+     }
+    ]
+   ]
+  },
+  {
+   "name": "blank times number",
+   "query": "EVALUATE ROW(\"v\", BLANK()*5)",
+   "expect": [
+    [
+     {
+      "v": null
+     }
+    ]
+   ]
+  },
+  {
+   "name": "blank over blank",
+   "query": "EVALUATE ROW(\"v\", BLANK()/BLANK())",
+   "expect": [
+    [
+     {
+      "v": null
+     }
+    ]
+   ]
+  },
+  {
+   "name": "false or blank",
+   "query": "EVALUATE ROW(\"v\", FALSE()||BLANK())",
+   "expect": [
+    [
+     {
+      "v": false
+     }
+    ]
+   ]
+  },
+  {
+   "name": "false and blank",
+   "query": "EVALUATE ROW(\"v\", FALSE()&&BLANK())",
+   "expect": [
+    [
+     {
+      "v": false
+     }
+    ]
+   ]
+  },
+  {
+   "name": "true or blank",
+   "query": "EVALUATE ROW(\"v\", TRUE()||BLANK())",
+   "expect": [
+    [
+     {
+      "v": true
+     }
+    ]
+   ]
+  },
+  {
+   "name": "true and blank",
+   "query": "EVALUATE ROW(\"v\", TRUE()&&BLANK())",
+   "expect": [
+    [
+     {
+      "v": false
+     }
+    ]
+   ]
+  },
+  {
+   "name": "blank or blank",
+   "query": "EVALUATE ROW(\"v\", BLANK()||BLANK())",
+   "expect": [
+    [
+     {
+      "v": null
+     }
+    ]
+   ]
+  },
+  {
+   "name": "blank and blank",
+   "query": "EVALUATE ROW(\"v\", BLANK()&&BLANK())",
+   "expect": [
+    [
+     {
+      "v": null
+     }
+    ]
+   ]
+  },
+  {
+   "name": "text plus number",
+   "query": "EVALUATE ROW(\"v\", \"22\"+22)",
+   "expect": [
+    [
+     {
+      "v": 44
+     }
+    ]
+   ]
+  },
+  {
+   "name": "concatenated numbers",
+   "query": "EVALUATE ROW(\"v\", 12&34)",
+   "expect": [
+    [
+     {
+      "v": "1234"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "number over blank is refused, documented as infinity",
+   "query": "EVALUATE ROW(\"v\", 5/BLANK())",
+   "refuse": "non-finite"
+  },
+  {
+   "name": "zero over blank is refused, documented as NaN",
+   "query": "EVALUATE ROW(\"v\", 0/BLANK())",
+   "refuse": "non-finite"
+  }
+ ]
+}
