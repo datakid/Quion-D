@@ -55,6 +55,11 @@ const types=async text=>(await request(await load([new File([text],'G.csv')],emp
 eq('long ids and impossible dates stay text',await types('id,d\n12345678901234567890,2025-02-30'),['text','text'])
 const dec=await load([new File([JSON.stringify({model:{tables:[{name:'T',columns:[{name:'RowNumber-1',type:'rowNumber',dataType:'int64'},{name:'x',dataType:'decimal'}]}]}})],'d.bim')])
 eq('BIM decimal and row number',dec.model.tables[0].cols.map(x=>[x.name,x.type]),[['x','number']])
+const source=['table Sales','\tmeasure Net =','\t\t\tVAR x = 1','\t\t\tRETURN x','\t\tformatString: 0','\t\tdataCategory: Uncategorized','','\t/// Second measure','\tmeasure Gross = SUM(Sales[a])','\t\tannotation Note = x','\t\tisHidden','','\tmeasure Shape = VAR y = 2','\t\t\tRETURN y','','\tmeasure Fenced = ```','\t\t\t1 +','\t\t\t    2','\t\t\t```','','\tcolumn a','\t\tdataType: decimal','\t\tisKey','\t\tsortByColumn: a','','\tcolumn b = Sales[a] * 2','\t\tdataType: double','\t\tdataCategory: X','','\tpartition p = m','\t\tmode: import','\t\tsource =','\t\t\t\tlet','\t\t\t\tin 1'].join('\n')
+const deep=(await load([new File([source],'Sales.tmdl')])).model
+eq('TMDL expressions stop at properties',deep.measures.map(x=>x.expr),['VAR x = 1\nRETURN x','SUM(Sales[a])','VAR y = 2\nRETURN y','1 +\n    2'])
+eq('TMDL property after annotation',deep.measures[1].hidden,true)
+eq('TMDL columns',deep.tables[0].cols.map(x=>[x.name,x.type,x.expr??null]),[['a','number',null],['b','number','Sales[a] * 2']])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

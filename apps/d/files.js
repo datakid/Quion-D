@@ -19,18 +19,29 @@ export function sample(){
  return {model,sheets:[sheet('s','Sales',['Order ID','Customer ID','Product ID','Order Date','Ship Date','Quantity','Unit Price','Revenue','Discount','Cost'],sales),sheet('c','Customer',['Customer ID','Region','Segment'],regions.map((r,i)=>[i+1,r,i%2?'Business':'Consumer'])),sheet('p','Product',['Product ID','Product','Category'],products.map((r,i)=>[i+1,r,i%2?'Home':'Office'])),sheet('d','Date',['Date','Quarter','Year'],dates.map(x=>[x,'Q'+Math.ceil(+x.slice(5,7)/3),2025]))]}
 }
 const clean=s=>s.trim().replace(/^'(.*)'$/,'$1').replaceAll("''","'")
+const declaration=/^\s*(table|column|measure|relationship)\s+('(?:[^']|'')*'|[^=]+?)(?:\s*=\s*(.*))?\s*$/i
+const property=/^\s*(dataType|formatString|isHidden|isActive|fromColumn|toColumn|crossFilteringBehavior|toCardinality|fromCardinality)\s*(?::\s*(.*))?$/
+const nested=/^\s*(partition|hierarchy|annotation|extendedProperty|formatStringDefinition|detailRowsDefinition|kpi|variation|role|perspective|expression)\b/i
+const depth=x=>x.match(/^[ \t]*/)[0].length
+const dedent=lines=>{const cut=Math.min(...lines.filter(x=>x.trim()).map(depth));return lines.map(x=>x.slice(cut)).join('\n').trimEnd()}
 function tmdl(files){const tables=[],relationships=[]
- for(const {text} of files){let t,obj,kind,fence=false
- for(const line of text.split(/\r?\n/)){
-  const match=line.match(/^\s*(table|column|measure|relationship)\s+('(?:[^']|'')*'|[^=]+?)(?:\s*=\s*(.*))?\s*$/i)
-  if(match&&!fence){kind=match[1].toLowerCase();obj={name:clean(match[2])};if(kind==='table'){t={...obj,columns:[],measures:[]};tables.push(t)}else if(kind==='relationship')relationships.push(obj);else {if(!t)throw Error('Expected TMDL table before '+obj.name);t[kind+'s'].push(obj);if(match[3]){fence=match[3].trim()==='```';obj.expression=fence?'':match[3]}}continue}
-  if(!obj)continue
-  if(line.trim()==='```'){fence=!fence;continue}
-  const prop=!fence&&line.match(/^\s*(dataType|formatString|isHidden|isActive|fromColumn|toColumn|crossFilteringBehavior|toCardinality|fromCardinality)\s*(?::\s*(.*))?$/)
-  if(prop){const [,k,v]=prop;if(['fromColumn','toColumn'].includes(k)){const i=v.lastIndexOf('.');obj[k.replace('Column','Table')]=clean(v.slice(0,i));obj[k]=clean(v.slice(i+1))}else obj[k]=v==='false'?false:v??true;continue}
-  if(!fence&&/^\s*(partition|annotation|hierarchy|lineageTag|changedProperty|variation|summarizeBy|sourceColumn|description|displayFolder)\b/i.test(line)){if(kind==='measure'||kind==='column')kind='end';continue}
-  if(fence||kind==='measure'||kind==='column'&&obj.expression!=null)obj.expression=((obj.expression||'')+'\n'+line).trim()
- }}return {model:{tables,relationships}}
+ for(const {text} of files){let t,obj,kind
+  const lines=text.split(/\r?\n/),indents=lines.filter(x=>x.trim()).map(depth).filter(Boolean),unit=indents.length?Math.min(...indents):1
+  let i=0;const deeper=limit=>{const body=[];while(i+1<lines.length&&(!lines[i+1].trim()||depth(lines[i+1])>limit))body.push(lines[++i]);return body}
+  for(;i<lines.length;i++){
+   const line=lines[i],match=line.match(declaration)
+   if(match){kind=match[1].toLowerCase();obj={name:clean(match[2])};if(kind==='table'){t={...obj,columns:[],measures:[]};tables.push(t)}else if(kind==='relationship')relationships.push(obj);else {if(!t)throw Error('Expected TMDL table before '+obj.name);t[kind+'s'].push(obj)}
+    if(match[3]!=null){let first=match[3].trim(),body
+     if(first.startsWith('```')){first='';body=[];while(++i<lines.length&&lines[i].trim()!=='```')body.push(lines[i])}else body=deeper(depth(line)+unit)
+     obj.expression=[first,body.some(x=>x.trim())?dedent(body).replace(/^\n+/,''):''].filter(Boolean).join('\n')}
+    continue}
+   const block=line.match(nested)
+   if(block){deeper(depth(line));if(/^(partition|hierarchy|role|perspective|expression)$/i.test(block[1]))obj=null;continue}
+   const prop=obj&&line.match(property)
+   if(!prop)continue
+   const [,k,v]=prop;if(['fromColumn','toColumn'].includes(k)){const dot=v.lastIndexOf('.');obj[k.replace('Column','Table')]=clean(v.slice(0,dot));obj[k]=clean(v.slice(dot+1))}else obj[k]=v==='false'?false:v??true
+  }
+ }return {model:{tables,relationships}}
 }
 function normalize(doc,originals){const raw=doc.model||doc;if(!raw.tables?.length)throw Error('No supported model tables');const m={...empty(),name:doc.name||originals[0].name,originals,culture:raw.culture,compatibility:doc.compatibilityLevel}
  const expr=x=>Array.isArray(x.expression)?x.expression.join('\n'):x.expression
