@@ -23,13 +23,23 @@ export function run(model,job){
   const i=e.map.get(key(r[e.a.id])),v=data.get(e.b.t)[i]||Object.fromEntries(e.b.t.cols.map(x=>[x.id,null]));Object.assign(obj,related(v,c))
  }return obj}
  const cache=new WeakMap,profile={scans:0,inputRows:0,cacheHits:0,previewRows:0}
+ const indexes=new WeakMap,keysets=new WeakMap
+ const memo=(map,outer,inner,make)=>{let held=map.get(outer);if(!held)map.set(outer,held=new Map);let value=held.get(inner);if(!value)held.set(inner,value=make());return value}
+ function index(t,column){return memo(indexes,t,column,()=>{const out=new Map;data.get(t).forEach((r,i)=>{const k=key(r[column]),bucket=out.get(k);if(bucket)bucket.push(i);else out.set(k,[i])});return out})}
+ function narrow(t,tests){const all=data.get(t);let best,size=all.length/4
+  for(const {column,values} of tests){if(cols.get(column).expr)continue;const buckets=[],held=index(t,column);let n=0;for(const v of values){const bucket=held.get(v);if(bucket){n+=bucket.length;buckets.push(bucket)}if(n>=size)break}if(n<size){size=n;best=buckets}}
+  if(!best)return all;return (best.length===1?best[0]:best.flat().sort((a,b)=>a-b)).map(i=>all[i])
+ }
  function visible(t,c,unknown=false){
   let mem=cache.get(c.filters);if(!mem)cache.set(c.filters,mem=new Map)
   const id=JSON.stringify([t.id,c.active.map(x=>x.id),unknown]);if(mem.has(id)){profile.cacheHits++;return mem.get(id)}
-  profile.scans++;profile.inputRows+=t.n
-  let rows=data.get(t);if(unknown&&c.active.some(e=>e.b.t===t&&e.missing.length))rows=[...rows,Object.fromEntries(t.cols.map(x=>[x.id,null]))]
-  for(const [id,values] of c.filters)if(cols.get(id)?.t===t)rows=rows.filter(r=>values.has(key(r[id])))
-  for(const e of c.active)if(e.a.t===t){const keys=new Set(visible(e.b.t,c,true).map(r=>key(r[e.b.id])));rows=rows.filter(r=>{const v=key(r[e.a.id]);return keys.has(e.map.has(v)?v:null)})}
+  const direct=[...c.filters].filter(([id])=>cols.get(id)?.t===t).map(([column,values])=>({column,values}))
+  const links=c.active.filter(e=>e.a.t===t).map(e=>{const found=visible(e.b.t,c,true);return {edge:e,column:e.a.id,values:memo(keysets,found,e.b.id,()=>new Set(found.map(r=>key(r[e.b.id]))))}})
+  let rows=narrow(t,[...direct,...links.filter(x=>!x.values.has(null))])
+  profile.scans++;profile.inputRows+=rows.length
+  if(unknown&&c.active.some(e=>e.b.t===t&&e.missing.length))rows=[...rows,Object.fromEntries(t.cols.map(x=>[x.id,null]))]
+  for(const {column,values} of direct)rows=rows.filter(r=>values.has(key(r[column])))
+  for(const {edge,column,values} of links)rows=rows.filter(r=>{const v=key(r[column]);return values.has(edge.map.has(v)?v:null)})
   mem.set(id,rows);return rows
  }
  function columnRows(x,c,unknown=true){ensure(x);return visible(cols.get(x.id).t,c,unknown).map(r=>r[x.id])}
@@ -38,7 +48,7 @@ export function run(model,job){
  function log(name,c,n,extra={}){if(!enabled)return null;if(++steps>80000)fail('Trace budget exceeded; narrow selection',n);const a={id:trace.length,parent,name,context:context(c),span:n?.span,source:n?.src,...extra};if(a.output!=null)a.delta=changes(contexts[a.context],contexts[a.output]);trace.push(a);return a}
  const located=new WeakMap;let indexed=0
  function locate(rows){if(located.has(rows))return located.get(rows);const first=origin.get(rows[0]);if(!first||indexed+rows.length>2000000)return {};const at=new Uint32Array(rows.length);for(let i=0;i<rows.length;i++){const o=origin.get(rows[i]);if(o?.[0]!==first[0])return {};at[i]=o[1]}indexed+=rows.length;const out={table:first[0],at};located.set(rows,out);return out}
- function snapshot(rows){if((samples+=Math.min(100,rows.length))>180000)fail('Intermediate table budget exceeded');profile.previewRows=samples;return {count:rows.length,preview:rows.slice(0,100).map(format),...locate(rows)}}
+ function snapshot(rows){const size=Math.min(100,rows.length),kept=samples+size<=180000;if(kept)samples+=size;profile.previewRows=samples;return {count:rows.length,preview:kept?rows.slice(0,100).map(format):[],...locate(rows)}}
  function transition(c,n){if(!c.rows.length)return c
   let out={...c,rows:[]};for(const r of c.rows)for(const [id,v] of Object.entries(related(r,c))){if(!cols.has(id))fail('Transition without lineage: '+label(id),n);out=set(out,id,[v])}
   log('Context transition',c,n,{output:context(out)});return out

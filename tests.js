@@ -104,6 +104,12 @@ for(const [name,query,part] of [['time intelligence','EVALUATE ROW("v",TOTALYTD(
  let failed;try{run(m,{query})}catch(e){failed=e}
  eq('refusal points at its source · '+name,[!!failed,!!failed?.span,failed?.span?query.slice(...failed.span).includes(part):false],[true,true,true])
 }
+const people=bind('C',{columns:['id','region'],rows:Array.from({length:1000},(_,i)=>[i,'ABCDE'[i%5]])},'wc'),facts=Array.from({length:50000},(_,i)=>[i%1001,i%97])
+const wide={name:'w',tables:[bind('S',{columns:['id','v'],rows:facts},'ws'),people],rels:[{id:'wr',from:'wsc0',to:'wcc0',active:true}],measures:[{id:'wt',table:'S',name:'Total',expr:'SUM(S[v])'},{id:'wa',table:'S',name:'Average',expr:'AVERAGEX(VALUES(C[id]),[Total])'}]}
+const per=new Map;for(const [k,v] of facts)per.set(k,(per.get(k)||0)+v)
+const expected=[0,1,2,3,4].map(r=>Array.from({length:200},(_,i)=>per.get(i*5+r)).reduce((a,b)=>a+b,0)/200)
+let scaled;try{scaled=run(wide,{measure:'Average',rows:['wcc1'],columns:[]})}catch(e){scaled={error:e.message}}
+eq('a measure iterated over 50,000 facts completes exactly',[scaled.error??null,scaled.cells?.slice(1,6).map(x=>x[0].value)],[null,expected])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
