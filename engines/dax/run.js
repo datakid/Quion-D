@@ -12,10 +12,11 @@ export function run(model,job){
  for(const d of q.defs){if(d.kind==='MEASURE'){table(d.table,d.ast);m.measures=m.measures.filter(x=>upper(x.name)!==upper(d.name));m.measures.push({...d,id:'query:'+d.name})}
  if(d.kind==='COLUMN')table(d.table,d.ast).cols.push({...d,id:'query:'+d.table+':'+d.name,expr:'query'})}
  const {cols,edges,blocked,issues,paths}=schema(m),bad=issues.find(i=>!i.warning);if(bad)fail(bad.message)
- const col=n=>n?.k==='ref'&&n.table&&find(table(n.table,n).cols,n.name)||fail(`Expected qualified column: ${n?.name||n?.k}`,n)
+ const col=n=>{const x=n?.k==='ref'&&n.table&&find(table(n.table,n).cols,n.name)||fail(`Expected qualified column: ${n?.name||n?.k}`,n);ensure(x);return x}
  const label=id=>{const c=cols.get(id);return c?`${c.t.name}[${c.name}]`:id.slice(1)}
  const format=r=>Object.fromEntries(Object.entries(r).map(([id,v])=>[label(id),v]))
  const root={rows:[],filters:new Map,active:edges.filter(x=>x.active),vars:new Map,stack:[]}
+ for(const t of m.tables)for(const c of t.cols)if(c.expr){delete c.values;delete c.failed}
  const data=new Map,definitions=new Map,computing=new Set,origin=new WeakMap
  for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);rows.forEach((r,i)=>origin.set(r,[t.id,i]));for(const c of t.cols)if(!c.expr&&t.n!=null)c.values.forEach((v,i)=>rows[i][c.id]=v)}
  function expand(t,c,out=new Set){out.add(t);for(const e of c.active)if(e.a.t===t)expand(e.b.t,c,out);return out}
@@ -55,10 +56,12 @@ export function run(model,job){
   let out={...c,rows:[]};for(const r of c.rows)for(const [id,v] of Object.entries(related(r,c))){if(!cols.has(id))fail('Transition without lineage: '+label(id),n);out=set(out,id,[v])}
   log('Context transition',c,n,{output:context(out)});return out
  }
- function ensure(x){if(!x.expr||x.values)return;if(x.failed)fail(x.failed);if(computing.has(x.id))fail('Calculated column cycle: '+x.name);computing.add(x.id)
+ function partner(r,x,n){const home=cols.get(x.id).t,found=blocked.filter(e=>e.lookup).flatMap(({a,b,lookup})=>[[a,b,lookup.b],[b,a,lookup.a]]).filter(([near,far])=>far.t===home&&Object.hasOwn(r,near.id));if(found.length!==1)fail('RELATED needs active many-to-one path',n);const [near,,held]=found[0],at=held.get(key(r[near.id]));return at===undefined?null:data.get(home)[at][x.id]??null}
+ function ensureAll(t){for(const x of t.cols)try{ensure(x)}catch(e){if(/budget/i.test(e.message))throw e}return t}
+ function ensure(x){if(!x.expr||x.values)return;if(x.failed)fail(x.failed);if(computing.has(x.id))fail('Calculated column cycle: '+x.name);computing.add(x.id);const traced=enabled;enabled=false
   try{
   const t=cols.get(x.id).t,ast=x.ast||parse(x.expr,false,label(x.id));const values=data.get(t).map(r=>scalar(ev(ast,row(root,r)),ast));x.type=infer(values);x.values=values;values.forEach((v,i)=>data.get(t)[i][x.id]=v)
-  }catch(e){const message=`Calculated column ${label(x.id)}: ${e.message.replace(/^Calculated column [^:]+: /,'')}`;if(!/budget/i.test(e.message))x.failed=message;e.message=message;throw e}finally{computing.delete(x.id)}
+  }catch(e){const message=`Calculated column ${label(x.id)}: ${e.message.replace(/^Calculated column [^:]+: /,'')}`;if(!/budget/i.test(e.message))x.failed=message;e.message=message;throw e}finally{computing.delete(x.id);enabled=traced}
  }
  function ev(n,c){const old=parent,a=n.k==='lit'?null:log(n.k==='ref'?'['+n.name+']':n.name||n.op||'VAR',c,n);if(a)parent=a.id
   try{const v=evaluate(n,c);if(v===undefined||typeof v==='number'&&!Number.isFinite(v))fail('Unsupported non-finite or missing result: '+(n.name||n.op),n);if(a){a.type=Array.isArray(v)?'table':v===null?'blank':typeof v;if(Array.isArray(v))Object.assign(a,snapshot(v));else a.value=v}return v}
@@ -90,19 +93,19 @@ export function run(model,job){
   switch(n.k){case 'lit':return n.value
    case 'op':return op(n,V(n.x),V(n.y));case 'unary':{const v=V(n.x);return v===null?null:(n.op==='-'?-1:1)*num(v,n)}
    case 'let':{const vars=new Map(c.vars),local=new Set;for(const [name,v] of n.defs){if(local.has(upper(name)))fail('Duplicate VAR '+name,n);local.add(upper(name));vars.set(upper(name),ev(v,{...c,vars}))}return ev(n.body,{...c,vars})}
-   case 'name':if(c.vars.has(upper(f)))return c.vars.get(upper(f));return visible(table(f,n),c)
+   case 'name':if(c.vars.has(upper(f)))return c.vars.get(upper(f));return visible(ensureAll(table(f,n)),c)
    case 'ref':{
     if(!n.table)for(const r of c.rows.toReversed()){const id=Object.keys(r).find(id=>id.startsWith('@')&&upper(id.slice(1))===upper(f));if(id)return r[id]}
     const measure=find(m.measures,f)
     if(measure&&(!n.table||upper(measure.table)===upper(n.table))){if(c.stack.includes(measure.id))fail('Measure cycle: '+f,n);if(!definitions.has(measure.id))definitions.set(measure.id,measure.ast||parse(measure.expr,false,'['+f+']'));const next=transition(c,n);return val(definitions.get(measure.id),{...next,vars:measure.ast?root.vars:new Map,stack:[...c.stack,measure.id]})}
-    let x;if(n.table)x=col(n);else {const matches=[...cols.values()].filter(x=>upper(x.name)===upper(f)&&c.rows.some(r=>Object.hasOwn(r,x.id)));if(matches.length!==1)fail('Unknown or ambiguous ['+f+']',n);x=matches[0]}
+    let x;if(n.table)x=col(n);else {const matches=[...cols.values()].filter(x=>upper(x.name)===upper(f)&&c.rows.some(r=>x.t.cols.some(y=>Object.hasOwn(r,y.id))));if(matches.length!==1)fail('Unknown or ambiguous ['+f+']',n);x=matches[0]}
     ensure(find(x.t?.cols||[],x.name)||x);for(const r of c.rows.toReversed())if(Object.hasOwn(r,x.id))return r[x.id];fail('No row context: '+label(x.id),n)
    }
   }
   if(['USERELATIONSHIP','REMOVEFILTERS','KEEPFILTERS'].includes(f))fail(f+' requires CALCULATE',n)
   if(f==='CALCULATE'||f==='CALCULATETABLE')return calculate(n,c)
-  if(f==='ALL'){const next=remove(c,A,n);if(a.k==='name')return visible(table(a.name,a),next);const xs=A.map(col);return unique(visible(cols.get(xs[0].id).t,next,true).map(r=>Object.fromEntries(xs.map(x=>[x.id,r[x.id]]))))}
-  if(f==='RELATED'){const x=col(a);ensure(x);const r=c.rows.at(-1);if(!r||Object.hasOwn(r,x.id)||!Object.hasOwn(related(r,c),x.id))fail('RELATED needs active many-to-one path',n);return related(r,c)[x.id]}
+  if(f==='ALL'){const next=remove(c,A,n);if(a.k==='name')return visible(ensureAll(table(a.name,a)),next);const xs=A.map(col);return unique(visible(cols.get(xs[0].id).t,next,true).map(r=>Object.fromEntries(xs.map(x=>[x.id,r[x.id]]))))}
+  if(f==='RELATED'){const x=col(a);ensure(x);const r=c.rows.at(-1);if(!r||Object.hasOwn(r,x.id))fail('RELATED needs active many-to-one path',n);const wide=related(r,c);if(Object.hasOwn(wide,x.id))return wide[x.id];return partner(wide,x,n)}
   if(f==='IF')return bool(V(a),a)?V(b):d?V(d):null
   if(f==='IFERROR'){const held=parent;try{return V(a)}catch(e){if(!e.data)throw e;parent=held;return V(b)}}
   if(f==='DATEDIFF'){const unit=d.k==='name'?upper(d.name):'',at=x=>{const s=V(x);if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d)?$/.test(s))fail('DATEDIFF needs two nonblank dates',x);return new Date(s.length===10?s+'T00:00:00Z':s+'Z')},from=at(a),to=at(b),size={DAY:864e5,HOUR:36e5,MINUTE:6e4,SECOND:1e3}[unit],index={YEAR:x=>x.getUTCFullYear(),QUARTER:x=>x.getUTCFullYear()*4+Math.floor(x.getUTCMonth()/3),MONTH:x=>x.getUTCFullYear()*12+x.getUTCMonth()}[unit]||size&&(x=>Math.floor(x.getTime()/size));if(!index)fail('Unsupported DATEDIFF interval: '+(d.name||d.k),d);return index(to)-index(from)}
@@ -115,7 +118,7 @@ export function run(model,job){
   if(f==='COUNTROWS')return tab(a,c).length||null
   if(f==='FILTER')return tab(a,c).filter(r=>bool(val(b,row(c,r)),b))
   if(f==='DISTINCT'&&a.k!=='ref')return unique(tab(a,c))
-  if(f==='VALUES'&&a.k==='name')return visible(table(a.name,a),c,true)
+  if(f==='VALUES'&&a.k==='name')return visible(ensureAll(table(a.name,a)),c,true)
   if(['VALUES','DISTINCT','HASONEVALUE','SELECTEDVALUE','ISFILTERED','ISCROSSFILTERED','HASONEFILTER','FILTERS'].includes(f)){
    const x=col(a),t=cols.get(x.id).t,values=distinct(columnRows(x,c,f!=='DISTINCT')),filter=c.filters.get(x.id)
    if(f==='HASONEVALUE')return values.length===1;if(f==='SELECTEDVALUE')return values.length===1?values[0]:b?V(b):null
@@ -186,11 +189,12 @@ export function run(model,job){
  for(const d of q.defs)preflight(d.ast)
  for(const s of q.sets||[]){preflight(s.ast);for(const o of s.order)preflight(o.x);for(const a of s.start)preflight(a)}
  if(job.measure)preflight({k:'ref',name:job.measure})
- if(!job.lazy)for(const t of m.tables)if(t.n!=null)for(const x of t.cols)try{ensure(x)}catch(e){if(/budget/i.test(e.message))throw e}
+ if(job.inspect)for(const t of m.tables)if(t.n!=null)ensureAll(t)
+ for(const id of [...job.rows||[],...job.columns||[],...(job.filters||[]).map(x=>x[0])]){const c=cols.get(id);if(c?.t.n!=null)ensure(find(c.t.cols,c.name))}
  for(const d of q.defs)if(['VAR','TABLE'].includes(d.kind)){if(root.vars.has(upper(d.name))||find(m.tables,d.name))fail('Name collision: '+d.name,d.ast);root.vars.set(upper(d.name),d.kind==='TABLE'?tab(d.ast,root):ev(d.ast,root))}
  if(job.inspect)return {tables:m.tables,failed:m.tables.flatMap(t=>t.cols.filter(x=>x.failed).map(x=>x.failed))}
  enabled=true
- const extra=()=>m.tables.flatMap(t=>t.cols.filter(c=>String(c.id).startsWith('query:')).map(c=>({table:t.id,name:`${t.name}[${c.name}]`,values:c.values})))
+ const extra=()=>m.tables.flatMap(t=>t.cols.filter(c=>String(c.id).startsWith('query:')&&c.values).map(c=>({table:t.id,name:`${t.name}[${c.name}]`,values:c.values})))
  if(q.sets){const results=q.sets.map(({ast,order,start,scalar})=>{
   const first=trace.length,value=ev(ast,root);if(!scalar&&!Array.isArray(value))fail('EVALUATE requires a table',ast);let rows=Array.isArray(value)?value:[{'@Value':value}]
   if(order.length){const compare=(x,y)=>{for(let i=0;i<y.length;i++){const delta=cmp(x[i],y[i],order[i].x)*order[i].dir;if(delta)return delta}return 0},at=start.map(x=>val(x,root));rows=rows.map(r=>({r,k:order.map(o=>val(o.x,row(root,r)))})).sort((x,y)=>compare(x.k,y.k)).filter(x=>compare(x.k,at)>=0).map(x=>x.r)}
