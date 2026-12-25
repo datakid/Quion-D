@@ -141,6 +141,12 @@ const got=(await request(sent,'model')).model;const [when,amount]=got.tables[0].
 eq('chosen formats survive the worker',[when.type,when.parse,when.values,amount.values,when.raw],['date','dmy',['2025-12-31'],[1234.5],['31/12/2025']])
 const rebound=(await request({model:got,column:when.id,type:'datetime'},'model')).model.tables[0].cols[0]
 eq('rebinding keeps the chosen format',[rebound.type,rebound.values],['datetime',['2025-12-31']])
+const read1=async(cells,date1904)=>{const sheet=XLSX.utils.aoa_to_sheet([['at'],...cells.map(([v])=>[v])]);cells.forEach(([,z],i)=>sheet['A'+(i+2)].z=z);const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,'D');if(date1904)book.Workbook={WBProps:{date1904:true}};return (await load([new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],'d.xlsx')],empty())).sheets[0].table.rows.map(r=>r[0])}
+const clockFormat='yyyy-mm-dd hh:mm'
+eq('hours around daylight saving changes survive',await read1([[40629.0416666667,clockFormat],[41775,clockFormat],[41775.0416666667,clockFormat]]),['2011-03-27T01:00:00','2014-05-16','2014-05-16T01:00:00'])
+eq('time-only cells sit on the DAX zero date',await read1([[0.5625,'hh:mm']]),['1899-12-30T13:30:00'])
+eq('1904 workbooks keep their dates',await read1([[1,'yyyy-mm-dd']],true),['1904-01-02'])
+eq('elapsed durations and plain numbers stay numbers',await read1([[1.5,'[h]:mm'],[45658,'0.00']]),[1.5,45658])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

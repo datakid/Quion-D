@@ -1,12 +1,7 @@
 import {traverse} from '../../vendor/packages/kit-io/container.js'
 import {readSource,download} from '../../vendor/packages/kit-io/index.js'
 import {Runtime} from '../../vendor/packages/kit-runtime/index.js'
-export const workbook=new Runtime(new URL('../../vendor/packages/kit-io/workbook.js',import.meta.url))
-const pad=v=>String(v).padStart(2,'0')
-function wall(x){if(typeof x!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(x))return x
- const at=new Date(Math.round(Date.parse(x)/1000)*1000),minute=at.getMinutes(),second=at.getSeconds();let hour=at.getHours();if(hour===1&&!minute&&!second&&new Date(at.getFullYear(),at.getMonth(),at.getDate()).getHours()===1)hour=0
- const day=`${at.getFullYear()}-${pad(at.getMonth()+1)}-${pad(at.getDate())}`;return hour||minute||second?`${day}T${pad(hour)}:${pad(minute)}:${pad(second)}`:day
-}
+export const workbook=new Runtime(new URL('./xlsx-worker.js',import.meta.url))
 export const id=()=>crypto.randomUUID(),empty=()=>({name:'Untitled',tables:[],rels:[],measures:[]})
 export const starterQuery=`EVALUATE
     SUMMARIZECOLUMNS(
@@ -70,7 +65,7 @@ function normalize(doc,originals,variant='BIM'){const raw=doc.model||doc;if(!raw
  return {model:m}
 }
 export async function load(files,model){const f=files[0],ext=f.name.split('.').pop().toLowerCase();if(files.reduce((n,x)=>n+x.size,0)>8388608)throw Error('8 MiB import limit')
- if(ext==='xlsx'){await traverse(f);const {sheets}=await workbook.request('d',1,{file:f},{operation:'workbook',engine:'d',budget:{ms:15000}});return {model,sheets:sheets.map(s=>({...s,id:id(),table:{...s.table,rows:s.table.rows.map(r=>r.map(wall))}}))}}
+ if(ext==='xlsx'){await traverse(f);const {sheets}=await workbook.request('d',1,{file:f},{operation:'workbook',engine:'d',budget:{ms:15000}});return {model,sheets:sheets.map(s=>({...s,id:id()}))}}
  if(ext==='csv'||ext==='tsv'){const sheets=[];for(const file of files)sheets.push({name:file.name.replace(/\.[^.]+$/,''),id:id(),table:(await readSource(file)).data});return {model,sheets}}
  if(ext==='pbit'){const entries=await traverse(f),bytes=entries.get('DataModelSchema');if(!bytes)throw Error('Unsupported PBIT: missing DataModelSchema');const text=new TextDecoder(bytes[0]===255||bytes[1]===0?'utf-16le':'utf-8').decode(bytes).replace(/\0+$/,'');return normalize(JSON.parse(text),[{name:f.name+'/DataModelSchema',text}],'PBIT')}
  const originals=await Promise.all(files.map(async file=>({name:file.webkitRelativePath||file.name,text:await file.text()})))
