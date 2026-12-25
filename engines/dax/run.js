@@ -17,7 +17,7 @@ export function run(model,job){
  const format=r=>Object.fromEntries(Object.entries(r).map(([id,v])=>[label(id),v]))
  const root={rows:[],filters:new Map,active:edges.filter(x=>x.active),vars:new Map,stack:[]}
  for(const t of m.tables)for(const c of t.cols)if(c.expr){delete c.values;delete c.failed}
- const data=new Map,definitions=new Map,computing=new Set,origin=new WeakMap
+ const data=new Map,definitions=new Map,computing=new Set,origin=new WeakMap;let named
  for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);rows.forEach((r,i)=>origin.set(r,[t.id,i]));for(const c of t.cols)if(!c.expr&&t.n!=null)c.values.forEach((v,i)=>rows[i][c.id]=v)}
  function expand(t,c,out=new Set){out.add(t);for(const e of c.active)if(e.a.t===t)expand(e.b.t,c,out);return out}
  function related(r,c){const obj={...r};for(const e of c.active)if(Object.hasOwn(r,e.a.id)){
@@ -98,8 +98,8 @@ export function run(model,job){
     if(!n.table)for(const r of c.rows.toReversed()){const id=Object.keys(r).find(id=>id.startsWith('@')&&upper(id.slice(1))===upper(f));if(id)return r[id]}
     const measure=find(m.measures,f)
     if(measure&&(!n.table||upper(measure.table)===upper(n.table))){if(c.stack.includes(measure.id))fail('Measure cycle: '+f,n);if(!definitions.has(measure.id))definitions.set(measure.id,measure.ast||parse(measure.expr,false,'['+f+']'));const next=transition(c,n);return val(definitions.get(measure.id),{...next,vars:measure.ast?root.vars:new Map,stack:[...c.stack,measure.id]})}
-    let x;if(n.table)x=col(n);else {const matches=[...cols.values()].filter(x=>upper(x.name)===upper(f)&&c.rows.some(r=>x.t.cols.some(y=>Object.hasOwn(r,y.id))));if(matches.length!==1)fail('Unknown or ambiguous ['+f+']',n);x=matches[0]}
-    ensure(find(x.t?.cols||[],x.name)||x);for(const r of c.rows.toReversed())if(Object.hasOwn(r,x.id))return r[x.id];fail('No row context: '+label(x.id),n)
+    let x;if(n.table)x=col(n);else {if(!named){named=new Map;for(const x of cols.values()){const name=upper(x.name);if(named.has(name))named.get(name).push(x);else named.set(name,[x])}}const matches=(named.get(upper(f))||[]).filter(x=>c.rows.some(r=>x.t.cols.some(y=>Object.hasOwn(r,y.id))));if(matches.length!==1)fail('Unknown or ambiguous ['+f+']',n);x=matches[0]}
+    ensure(x.t?x.t.cols.find(y=>y.id===x.id):x);for(const r of c.rows.toReversed())if(Object.hasOwn(r,x.id))return r[x.id];fail('No row context: '+label(x.id),n)
    }
   }
   if(['USERELATIONSHIP','REMOVEFILTERS','KEEPFILTERS'].includes(f))fail(f+' requires CALCULATE',n)
