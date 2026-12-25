@@ -1,6 +1,14 @@
 import {key,fail} from './model.js'
 export const scalar=(x,n)=>Array.isArray(x)?fail('Expected scalar',n):x
-export const num=(x,n)=>x===null?0:typeof x==='number'?x:typeof x==='string'&&x.trim()&&Number.isFinite(+x)?+x:fail('Expected number',n)
+export const num=(x,n)=>{if(x===null)return 0;if(typeof x==='number')return x;if(typeof x==='string'&&x.trim()&&Number.isFinite(+x))return +x;try{fail('Expected number',n)}catch(e){e.data=true;throw e}}
+const months=['January','February','March','April','May','June','July','August','September','October','November','December'],weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+function format(value,pattern,n){if(value===null)return ''
+ const refuse=()=>fail('Unsupported FORMAT pattern: '+pattern,n)
+ if(typeof value==='number'){const found=pattern.match(/^(#,##0|0)(?:\.(0{1,10}))?(%)?$/)||refuse(),digits=found[2]?.length||0,shown=found[3]?value*100:value,text=Math.abs(shown).toLocaleString('en-US',{useGrouping:found[1]==='#,##0',minimumFractionDigits:digits,maximumFractionDigits:digits});return (shown<0&&/[1-9]/.test(text)?'-':'')+text+(found[3]||'')}
+ const date=String(value).match(/^(\d{4})-(\d\d)-(\d\d)(?:T\d\d:\d\d:\d\d)?$/);if(!date||pattern.length<2||!/^(?:yyyy|yy|MMMM|MMM|MM|M|dddd|ddd|dd|d|[ \-\/,.])+$/.test(pattern))refuse()
+ const [,year,month,day]=date,weekday=weekdays[new Date(value.slice(0,10)).getUTCDay()],parts={yyyy:year,yy:year.slice(2),MMMM:months[month-1],MMM:months[month-1].slice(0,3),MM:month,M:String(+month),dddd:weekday,ddd:weekday.slice(0,3),dd:day,d:String(+day)}
+ return pattern.replace(/yyyy|yy|MMMM|MMM|MM|M|dddd|ddd|dd|d/g,part=>parts[part])
+}
 export const bool=(x,n)=>typeof x==='string'||Array.isArray(x)?fail('Expected logical value',n):!!x
 export const str=x=>x==null?'':typeof x==='boolean'?String(x).toUpperCase():String(x)
 export function cmp(a,b,n){if(a===null&&b===null)return 0;const zero=typeof (a??b)==='string'?'':typeof (a??b)==='boolean'?false:0;a=key(a??zero);b=key(b??zero);if(typeof a!==typeof b)fail('Mixed comparison not supported',n);return a===b?0:a>b?1:-1}
@@ -23,6 +31,7 @@ export function simple(n,v){const [a,b,c,d]=v,f=n.name,x=()=>num(a,n),y=()=>num(
  case 'UNICODE':return s.codePointAt(0)
  case 'UNICHAR':if(!Number.isInteger(a)||a<1||a>1114111||a>=55296&&a<=57343)fail('Invalid UNICHAR',n);return String.fromCodePoint(a)
  case 'CONCATENATE':return s+str(b)
+ case 'FORMAT':return format(a,str(b),n)
  case 'REPLACE':if(!Number.isInteger(b)||b<1||b>s.length+1||!Number.isInteger(c)||c<0)fail('Unsupported REPLACE range',n);return s.slice(0,b-1)+str(d)+s.slice(b-1+c)
  case 'CONTAINSSTRING':case 'CONTAINSSTRINGEXACT':case 'FIND':case 'SEARCH':{
   const contains=f.startsWith('CONTAINS'),fold=f==='SEARCH'||f==='CONTAINSSTRING',convert=x=>fold?str(x).toUpperCase():str(x),needle=convert(contains?b:a),hay=convert(contains?a:b),start=c===undefined?1:c

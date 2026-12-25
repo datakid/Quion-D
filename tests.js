@@ -159,6 +159,17 @@ const broken=()=>{const x=part();x.tables[0].cols.push({id:'psx',name:'bad',expr
 eq('a broken calculated column leaves others usable',ask(broken(),'EVALUATE ROW("v",SUMX(Sales,Sales[double]))'),[{v:60}])
 eq('using it names it',ask(broken(),'EVALUATE ROW("v",SUMX(Sales,Sales[bad]))').startsWith('Calculated column Sales[bad]:'),true)
 eq('a table result never drops it silently',ask(broken(),'EVALUATE Sales').startsWith('Calculated column Sales[bad]:'),true)
+const one=q=>{try{return run(m,{query:'EVALUATE ROW("v",'+q+')'}).results[0].rows[0].v}catch(e){return e.message}}
+const spans=unit=>one('DATEDIFF(DATE(2019,7,1),DATE(2021,12,31),'+unit+')')
+eq('DATEDIFF matches the documented example',['YEAR','QUARTER','MONTH','DAY'].map(spans),[2,9,29,914])
+eq('DATEDIFF is signed',one('DATEDIFF(DATE(2021,1,2),DATE(2021,1,1),DAY)'),-1)
+eq('DATEDIFF refuses blank dates and weeks',[one('DATEDIFF(BLANK(),DATE(2021,1,1),DAY)'),spans('WEEK')],['DATEDIFF needs two nonblank dates','Unsupported DATEDIFF interval: WEEK'])
+eq('IFERROR catches conversion errors only',[one('IFERROR("a"+1,7)'),one('IFERROR(2+1,7)'),one('IFERROR(TOTALYTD(1,D[k]),7)').startsWith('Unsupported function'),one('IFERROR(DATEDIFF(BLANK(),DATE(2021,1,1),DAY),0)')],[7,3,true,'DATEDIFF needs two nonblank dates'])
+eq('FORMAT dates',['MMMM','MMM','yyyy-MM-dd','d/M/yy','dddd'].map(p=>one('FORMAT(DATE(2025,3,9),"'+p+'")')),['March','Mar','2025-03-09','9/3/25','Sunday'])
+eq('FORMAT numbers',[one('FORMAT(1234.5,"#,##0.00")'),one('FORMAT(0.256,"0%")'),one('FORMAT(-0.001,"0.0")'),one('FORMAT(BLANK(),"0")')],['1,234.50','26%','0.0',''])
+eq('ambiguous FORMAT patterns are refused',[one('FORMAT(DATE(2025,3,9),"d")'),one('FORMAT(DATE(2025,3,9),"mm/yyyy")'),one('FORMAT(1,"General Number")')].every(x=>x.startsWith('Unsupported FORMAT pattern')),true)
+eq('CALENDAR covers every day',run(m,{query:'EVALUATE CALENDAR(DATE(2024,2,27),DATE(2024,3,1))'}).results[0].rows.map(r=>r.Date),['2024-02-27','2024-02-28','2024-02-29','2024-03-01'])
+eq('CALENDAR refuses a reversed range',one('COUNTROWS(CALENDAR(DATE(2025,1,2),DATE(2025,1,1)))').startsWith('CALENDAR needs'),true)
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

@@ -104,6 +104,10 @@ export function run(model,job){
   if(f==='ALL'){const next=remove(c,A,n);if(a.k==='name')return visible(table(a.name,a),next);const xs=A.map(col);return unique(visible(cols.get(xs[0].id).t,next,true).map(r=>Object.fromEntries(xs.map(x=>[x.id,r[x.id]]))))}
   if(f==='RELATED'){const x=col(a);ensure(x);const r=c.rows.at(-1);if(!r||Object.hasOwn(r,x.id)||!Object.hasOwn(related(r,c),x.id))fail('RELATED needs active many-to-one path',n);return related(r,c)[x.id]}
   if(f==='IF')return bool(V(a),a)?V(b):d?V(d):null
+  if(f==='IFERROR'){const held=parent;try{return V(a)}catch(e){if(!e.data)throw e;parent=held;return V(b)}}
+  if(f==='DATEDIFF'){const unit=d.k==='name'?upper(d.name):'',at=x=>{const s=V(x);if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d)?$/.test(s))fail('DATEDIFF needs two nonblank dates',x);return new Date(s.length===10?s+'T00:00:00Z':s+'Z')},from=at(a),to=at(b),size={DAY:864e5,HOUR:36e5,MINUTE:6e4,SECOND:1e3}[unit],index={YEAR:x=>x.getUTCFullYear(),QUARTER:x=>x.getUTCFullYear()*4+Math.floor(x.getUTCMonth()/3),MONTH:x=>x.getUTCFullYear()*12+x.getUTCMonth()}[unit]||size&&(x=>Math.floor(x.getTime()/size));if(!index)fail('Unsupported DATEDIFF interval: '+(d.name||d.k),d);return index(to)-index(from)}
+  if(f==='CALENDAR'){const day=x=>{const s=V(x);if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d/.test(s))fail('CALENDAR needs two nonblank dates',x);return Date.parse(s.slice(0,10))},from=day(a),to=day(b),count=(to-from)/864e5+1;if(!(count>0&&count<=50000))fail('CALENDAR needs a start on or before the end, within 50,000 days',n);return Array.from({length:count},(_,i)=>({'@Date':new Date(from+i*864e5).toISOString().slice(0,10)}))}
+  if(f==='FORMAT'&&/MMM|ddd/.test(String(b.value??''))&&m.culture&&!/^en\b/i.test(m.culture))fail('FORMAT month and day names are supported for English models only',n)
   if(f==='COALESCE'){for(const arg of A){const x=V(arg);if(x!==null)return x}return null}
   if(f==='SWITCH'){const x=V(a);for(let i=1;i<A.length-1;i+=2)if(key(x)===key(V(A[i])))return V(A[i+1]);return A.length%2===0?V(A.at(-1)):null}
   if(f==='ISEMPTY')return tab(a,c).length===0
