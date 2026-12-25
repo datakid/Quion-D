@@ -16,3 +16,5 @@ nav button.active,nav button.active:hover{color:var(--fg);background:var(--tint)
 .pager{display:flex;align-items:center;gap:8px;padding:6px 14px}.pager small{margin-right:auto;color:var(--muted)}.pager button{border:1px solid var(--line)}#content .pager{padding:0}
 #dialog .head button{width:auto;margin-left:auto}.mapping label{display:block;margin-top:8px}
 .mapping details{margin-top:8px}.mapping summary{cursor:pointer;color:var(--muted)}
+summary .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card{min-width:240px;max-width:380px}.card summary>*,#left summary>*{flex-shrink:0}.card summary>.name,#left summary>.name{flex-shrink:1}.card .pair>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .pair>:last-child{white-space:nowrap}details.group summary{cursor:pointer;color:var(--muted)}
+details.group summary{height:auto;white-space:normal;padding:4px 0}
