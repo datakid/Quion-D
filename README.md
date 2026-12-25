@@ -12,6 +12,8 @@ Serve the repository root over localhost or HTTPS with a static server that serv
 - Edit a measure or open Query and use Ctrl/⌘ + Enter. Query-local definitions don't replace model measures. Use Model to check relationships and Explorer to inspect column bindings.
 - Import local CSV/TSV or XLSX data, `.dax` queries, `.qd` snapshots or a supported subset of BIM, TMDL and PBIT metadata. Review provides search, reference links, lint and formatting preview. Measure exports are lossy, not deployable model backups.
 - Source rows and trace tables page through every row a step read, up to 2,000,000 row references per job. Validation opens unmatched and duplicate key rows in full.
+- BIM and PBIT calculated tables are built once their source data is bound. Calculated columns compute when a query references them.
+- An unbound table, unsupported relationship or failing calculated column refuses only the queries that need it. A one-to-one relationship serves `RELATED` lookups but does not propagate filters.
 - Binding previews samples and types first, and asks which header fills each missing column.
 - Date and date-time values load as ISO text; XLSX dates are read from their serial numbers, so no time zone is involved; time-only cells use 1899-12-30 and elapsed durations stay numbers. Day/month/year, month/day/year and comma decimals load only when chosen while binding. Time zone offsets stay text.
 - Fixed decimal columns keep four places, up to 900 billion per value, and add exactly in SUM, SUMX and AVERAGE of a column. Other arithmetic is binary.
