@@ -170,6 +170,30 @@ eq('FORMAT numbers',[one('FORMAT(1234.5,"#,##0.00")'),one('FORMAT(0.256,"0%")'),
 eq('ambiguous FORMAT patterns are refused',[one('FORMAT(DATE(2025,3,9),"d")'),one('FORMAT(DATE(2025,3,9),"mm/yyyy")'),one('FORMAT(1,"General Number")')].every(x=>x.startsWith('Unsupported FORMAT pattern')),true)
 eq('CALENDAR covers every day',run(m,{query:'EVALUATE CALENDAR(DATE(2024,2,27),DATE(2024,3,1))'}).results[0].rows.map(r=>r.Date),['2024-02-27','2024-02-28','2024-02-29','2024-03-01'])
 eq('CALENDAR refuses a reversed range',one('COUNTROWS(CALENDAR(DATE(2025,1,2),DATE(2025,1,1)))').startsWith('CALENDAR needs'),true)
+const lazy=()=>{const t=bind('L',{columns:['v'],rows:[[1],[2],[3],[4]]},'lz');t.cols.push({id:'lzp',name:'parity',expr:'IF(MOD([v],2)=0,"even","odd")'},{id:'lzd',name:'double',expr:'[v]*2'});return {name:'l',tables:[t],rels:[],measures:[{id:'lm',table:'L',name:'Sum',expr:'SUM(L[v])'}]}}
+const uses=q=>run(lazy(),{query:q}).results[0].rows
+eq('a lazy column can group',uses('EVALUATE SUMMARIZECOLUMNS(L[parity],"s",[Sum]) ORDER BY L[parity]'),[{'L[parity]':'even',s:6},{'L[parity]':'odd',s:4}])
+eq('a lazy column can filter, list and sort',[uses('EVALUATE ROW("s",CALCULATE([Sum],L[double]>4))')[0].s,uses('EVALUATE VALUES(L[parity])').length,uses('EVALUATE ROW("n",DISTINCTCOUNT(L[parity]))')[0].n,uses('EVALUATE SELECTCOLUMNS(L,"d",L[double]) ORDER BY [d] DESC')[0].d],[7,2,2,8])
+eq('a lazy column appears in whole tables',Object.keys(uses('EVALUATE FILTER(L,L[v]=1)')[0]),['L[v]','L[parity]','L[double]'])
+const grouped=run(lazy(),{measure:'Sum',rows:['lzp'],columns:[],filters:[['lzd',4]]})
+eq('a lazy column works as a matrix axis and slicer',[grouped.rows,grouped.cells.at(-1)[0].value],[[['even'],[]],2])
+const col=(name,dataType,extra={})=>({name,dataType,...extra})
+const shaped={name:'0f0e0d0c-1111-2222-3333-444455556666',model:{culture:'en-US',tables:[
+ {name:'Projects',columns:[col('Id','string'),col('Start','dateTime'),col('State','string',{type:'calculated',expression:'IF(RELATED(Base[Days])>10,"late","ok")'})],measures:[{name:'Count',expression:'COUNTROWS(Projects)'}]},
+ {name:'Base',columns:[col('Id','string'),col('Days','int64')]},
+ {name:'AutoDates',isHidden:true,partitions:[{source:{type:'calculated',expression:'Calendar(Date(Year(MIN(Projects[Start])),1,1),Date(Year(MAX(Projects[Start])),12,31))'}}],columns:[col('Date','dateTime',{type:'calculatedTableColumn',sourceColumn:'[Date]'}),col('Month','string',{type:'calculated',expression:'FORMAT([Date],"MMMM")'})]}],
+ relationships:[{fromTable:'Base',fromColumn:'Id',toTable:'Projects',toColumn:'Id',fromCardinality:'one',crossFilteringBehavior:'bothDirections'},{fromTable:'Projects',fromColumn:'Start',toTable:'AutoDates',toColumn:'Date',joinOnDateBehavior:'datePartOnly'}]}}
+const opened=await load([new File([zipFiles(new Map([['DataModelSchema',JSON.stringify(shaped)]]))],'My Projects.pbit')])
+eq('a generated model id falls back to the file name',opened.model.name,'My Projects')
+eq('auto date metadata is kept',[opened.model.tables[2].hidden,!!opened.model.tables[2].expr,opened.model.rels.map(r=>[r.oneToOne,r.datePartOnly]),opened.model.inventory.skipped.length],[true,true,[[true,false],[false,true]],0])
+const waiting=(await request(opened,'model'))
+eq('a calculated table waits for its source',[waiting.model.tables[2].n,waiting.issues.some(x=>/waits for its source/.test(x.message)&&x.warning)],[null,true])
+const fed=await request({model:waiting.model,sheets:[{id:'s1',name:'Projects',table:{columns:['Id','Start'],rows:[['a','2024-03-05 10:00'],['b','2025-07-09']]}},{id:'s2',name:'Base',table:{columns:['Id','Days'],rows:[['a',30],['b',2]]}}]},'model')
+eq('the calculated table fills from bound data',[fed.model.tables[2].n,fed.issues.filter(x=>!x.warning).length],[731,0])
+const asked=run(fed.model,{query:'EVALUATE SUMMARIZECOLUMNS(AutoDates[Month],"n",[Count]) ORDER BY AutoDates[Month]'}).results[0].rows
+eq('a timestamp joins its calendar day',asked,[{'AutoDates[Month]':'July',n:1},{'AutoDates[Month]':'March',n:1}])
+eq('a one-to-one lookup works',run(fed.model,{query:'EVALUATE SELECTCOLUMNS(Projects,"s",Projects[State])'}).results[0].rows.map(r=>r.s),['late','ok'])
+eq('but its filter does not propagate',(()=>{try{run(fed.model,{query:'EVALUATE ROW("n",CALCULATE([Count],Base[Days]>10))'})}catch(e){return e.message}})(),'Unsupported relationship path: Base → Projects')
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

@@ -47,7 +47,7 @@ export function schema(m){
  const edges=[],blocked=[]
  for(const r of m.rels){if(!r.id||ids.has(r.id))warn('Duplicate or missing relationship identity: '+r.id);ids.add(r.id);const a=cols.get(r.from),b=cols.get(r.to);if(!a||!b||typeof r.active!=='boolean'){warn('Unresolved relationship '+r.id);continue}
   if(a.t.n==null||b.t.n==null)continue
-  if(r.blocked||r.direction&&r.direction!=='oneDirection'||r.cardinality&&r.cardinality!=='manyToOne'){if(r.active){blocked.push({a,b});warn(`Unsupported relationship ${a.t.name}[${a.name}] ↔ ${b.t.name}[${b.name}]: queries that need it are refused`,true)}continue}
+  if(r.blocked||r.direction&&r.direction!=='oneDirection'||r.cardinality&&r.cardinality!=='manyToOne'){if(r.active){const unique=c=>{const held=new Map;return c.values?.every((x,i)=>x==null||!held.has(key(x))&&held.set(key(x),i))?held:null},left=r.oneToOne&&unique(a),right=r.oneToOne&&unique(b);blocked.push({a,b,lookup:left&&right?{a:left,b:right}:null});warn(`Unsupported relationship ${a.t.name}[${a.name}] ↔ ${b.t.name}[${b.name}]: queries that need it are refused`,true)}continue}
   const join=r.datePartOnly?v=>v==null?v:key(String(v).slice(0,10)):key
   if(a.type!==b.type&&!(temporal(a.type)&&temporal(b.type))||a.expr||b.expr)warn('Incompatible or calculated keys: '+a.name+' → '+b.name)
   const map=new Map,missing=[]
