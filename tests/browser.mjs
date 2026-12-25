@@ -15,7 +15,7 @@ const audit=async(page,name)=>{await page.evaluate(axe);for(const v of await pag
 await mkdir('shots',{recursive:true})
 const browser=await playwright[engine].launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']}:{})
 try{
- const page=await browser.newPage()
+ const page=await browser.newPage({timezoneId:'Africa/Cairo'})
  page.on('pageerror',e=>fail('page error: '+e.message))
  await page.goto(url+'tests.html')
  await page.waitForSelector('#log.done',{state:'attached',timeout:120000})

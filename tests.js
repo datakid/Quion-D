@@ -122,6 +122,9 @@ eq('binary numbers drift',cents('number',['0.1','0.2']).s===0.3,false)
 eq('fixed decimals add exactly',cents('decimal',['0.1','0.2']),{s:0.3,x:0.3,a:0.15})
 eq('float noise still binds',cents('decimal',['19.990000000000002','0']).s,19.99)
 for(const bad of ['0.00001','1e12']){let message='';try{cents('decimal',[bad])}catch(e){message=e.message}eq('fixed decimal refuses '+bad,/fixed decimal/.test(message),true)}
+const dated=XLSX.utils.book_new(),grid2=XLSX.utils.aoa_to_sheet([['day','stamp'],[45658,45658.5625],[45838,45838.0000578704]]);for(const cell of ['A2','A3','B2','B3'])grid2[cell].z='yyyy-mm-dd hh:mm:ss';XLSX.utils.book_append_sheet(dated,grid2,'Dates')
+const moments=(await load([new File([XLSX.write(dated,{type:'array',bookType:'xlsx'})],'dates.xlsx')],empty())).sheets[0].table
+eq('XLSX dates keep their wall clock in any time zone',moments.rows,[['2025-01-01','2025-01-01T13:30:00'],['2025-06-30','2025-06-30T00:00:05']])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
