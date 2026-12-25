@@ -10,7 +10,7 @@ CI covers Chromium, Firefox and WebKit, on pull requests and pushes to `main`. E
 
 1. Native fixtures from the owner (see [fixtures](fixtures/README.md)). D1 and D2 cannot close without them.
 2. Math functions given BLANK currently treat it as 0. Confirm against a native result before changing.
-3. Fixed decimal arithmetic beyond column sums, date-time and culture handling, and two-axis virtualization once D4 budgets are agreed.
+3. Fixed decimal arithmetic beyond column sums, time functions, culture-specific sorting, and two-axis virtualization once D4 budgets are agreed.
 4. Real BIM, TMDL and PBIT samples from the owner to check import variants.
 
 D4 stays blocked until approved cases exist. Keep the Kit, fonts, vendor files and licenses unchanged.
