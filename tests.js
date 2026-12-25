@@ -125,6 +125,22 @@ for(const bad of ['0.00001','1e12']){let message='';try{cents('decimal',[bad])}c
 const dated=XLSX.utils.book_new(),grid2=XLSX.utils.aoa_to_sheet([['day','stamp'],[45658,45658.5625],[45838,45838.0000578704]]);for(const cell of ['A2','A3','B2','B3'])grid2[cell].z='yyyy-mm-dd hh:mm:ss';XLSX.utils.book_append_sheet(dated,grid2,'Dates')
 const moments=(await load([new File([XLSX.write(dated,{type:'array',bookType:'xlsx'})],'dates.xlsx')],empty())).sheets[0].table
 eq('XLSX dates keep their wall clock in any time zone',moments.rows,[['2025-01-01','2025-01-01T13:30:00'],['2025-06-30','2025-06-30T00:00:05']])
+const local=(type,text)=>{try{return bind('R',{columns:['v'],rows:text.map(v=>[v]),types:[type]},'r').cols[0].values}catch(e){return e.message.split(' as ')[0]}}
+eq('day first dates are explicit',local('date|dmy',['31/12/2025','1.2.2025','2025-03-04']),['2025-12-31','2025-02-01','2025-03-04'])
+eq('month first dates are explicit',local('date|mdy',['12/31/2025']),['2025-12-31'])
+eq('impossible day is refused',local('date|dmy',['31/02/2025']),'Cannot bind 31/02/2025')
+eq('comma decimals',local('number|comma',['1.234,5','-7',8.25]),[1234.5,-7,8.25])
+eq('ambiguous dot is refused under comma decimals',local('number|comma',['1.5']),'Cannot bind 1.5')
+eq('times are inferred, not dropped',bind('R',{columns:['v'],rows:[['2025-01-01 13:30'],['2025-01-02T00:00:00']]},'r').cols[0].values,['2025-01-01T13:30:00','2025-01-02'])
+eq('a time cannot bind as a date',local('date',['2025-01-01T13:30:00']),'Cannot bind 2025-01-01T13:30:00')
+const clock=bind('E',{columns:['at'],rows:[['2025-01-01 00:00'],['2025-01-01 13:30']]},'e'),days=bind('Day',{columns:['d'],rows:[['2025-01-01']]},'dd')
+const timed=run({name:'t',tables:[clock,days],rels:[{id:'tr',from:'ec0',to:'ddc0',active:true}],measures:[]},{query:'EVALUATE ROW("n",CALCULATE(COUNTROWS(E),Day[d]=DATE(2025,1,1)),"y",MAXX(E,YEAR(E[at])),"after",COUNTROWS(FILTER(E,E[at]>DATE(2025,1,1))))'}).results[0].rows[0]
+eq('only exact midnight joins a date key',timed,{n:1,y:2025,after:1})
+const sent=await load([new File(['when;amount'.replace(';',',')+'\n31/12/2025,"1.234,5"'],'Local.csv')],empty());sent.sheets[0].table.types=['date|dmy','number|comma']
+const got=(await request(sent,'model')).model;const [when,amount]=got.tables[0].cols
+eq('chosen formats survive the worker',[when.type,when.parse,when.values,amount.values,when.raw],['date','dmy',['2025-12-31'],[1234.5],['31/12/2025']])
+const rebound=(await request({model:got,column:when.id,type:'datetime'},'model')).model.tables[0].cols[0]
+eq('rebinding keeps the chosen format',[rebound.type,rebound.values],['datetime',['2025-12-31']])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

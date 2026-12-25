@@ -10,7 +10,7 @@ self.onmessage=({data})=>{
   else if(operation==='model'){
    const names=new Set
    for(const s of p.sheets||[]){const name=s.name.trim().toUpperCase();if(!name||names.has(name))throw Error('Empty or duplicate table binding: '+s.name);names.add(name);const old=find(m.tables,s.name),t=bind(old?.name||s.name,s.table,old?.id||s.id,old);if(old)m.tables[m.tables.indexOf(old)]=t;else m.tables.push(t)}
-   if(p.type)for(const t of m.tables)for(const c of t.cols)if(c.id===p.column){c.type=p.type;if(c.raw)c.values=c.raw.map(v=>cast(v,c.type))}
+   if(p.type)for(const t of m.tables)for(const c of t.cols)if(c.id===p.column){c.type=p.type;if(c.raw)c.values=c.raw.map(v=>cast(v,c.type,c.parse))}
    const {issues}=schema(m),lint={}
    for(const x of m.measures)try{parse(x.expr,false,x.name)}catch(e){lint[x.id]=e.message+' @ '+e.span}
    result={model:m,issues,functions,lint,graph:references(m)}
