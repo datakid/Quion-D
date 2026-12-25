@@ -1,7 +1,7 @@
 import {changes} from './delta.js'
 import {schema,find,key,upper,fail,infer} from './model.js'
 import {parse} from './parser.js'
-import {simple,op,num,bool,scalar,cmp} from './scalars.js'
+import {simple,op,num,bool,scalar,cmp,str} from './scalars.js'
 const distinct=a=>[...new Map(a.map(x=>[key(x),x])).values()]
 const unique=rows=>[...new Map(rows.map(r=>[JSON.stringify(Object.values(r).map(key)),r])).values()]
 const row=(c,r)=>({...c,rows:[...c.rows,r]})
@@ -14,7 +14,8 @@ export function run(model,job){
  const {cols,edges,blocked,issues,paths}=schema(m),bad=issues.find(i=>!i.warning);if(bad)fail(bad.message)
  const col=n=>{const x=n?.k==='ref'&&n.table&&find(table(n.table,n).cols,n.name)||fail(`Expected qualified column: ${n?.name||n?.k}`,n);ensure(x);return x}
  const label=id=>{const c=cols.get(id);return c?`${c.t.name}[${c.name}]`:id.slice(1)}
- const format=r=>Object.fromEntries(Object.entries(r).map(([id,v])=>[label(id),v]))
+ const ordered=r=>{const owners=new Map;return Object.keys(r).map((id,i)=>{const c=cols.get(id);if(!c)return [id,1e9,i];if(!owners.has(c.t))owners.set(c.t,owners.size);return [id,owners.get(c.t),c.t.cols.findIndex(y=>y.id===id)]}).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0])}
+ const format=r=>Object.fromEntries(ordered(r).map(id=>[label(id),r[id]]))
  const root={rows:[],filters:new Map,active:edges.filter(x=>x.active),vars:new Map,stack:[]}
  for(const t of m.tables)for(const c of t.cols)if(c.expr){delete c.values;delete c.failed}
  const data=new Map,definitions=new Map,computing=new Set,origin=new WeakMap;let named
@@ -116,6 +117,21 @@ export function run(model,job){
   if(f==='COALESCE'){for(const arg of A){const x=V(arg);if(x!==null)return x}return null}
   if(f==='SWITCH'){const x=V(a);for(let i=1;i<A.length-1;i+=2)if(key(x)===key(V(A[i])))return V(A[i+1]);return A.length%2===0?V(A.at(-1)):null}
   if(f==='ISEMPTY')return tab(a,c).length===0
+  if(f==='RANKX'){const given=x=>x&&x.k!=='skip',list=tab(a,c).map(r=>scalar(val(b,row(c,r)),b)),value=given(d)?scalar(V(d),d):scalar(val(b,c),b),blank=[value,...list].some(x=>typeof x==='string')?'':0,fill=x=>x??blank,word=x=>x.k==='name'?upper(x.name):null
+   const up=given(A[3])?word(A[3])==='ASC'?true:word(A[3])==='DESC'?false:bool(V(A[3]),A[3]):false,ties=given(A[4])?word(A[4])||upper(V(A[4])):'SKIP';if(ties!=='SKIP'&&ties!=='DENSE')fail('RANKX ties must be Skip or Dense',A[4])
+   const pool=ties==='DENSE'?distinct(list.map(fill)):list.map(fill),own=fill(value);return 1+pool.filter(x=>(up?1:-1)*cmp(x,own,n)<0).length}
+  if(f==='CONCATENATEX'){const by=[];for(let i=3;i<A.length;){const expr=A[i++];let dir=1;const next=A[i];if(next?.k==='name'&&['ASC','DESC'].includes(upper(next.name))){dir=upper(next.name)==='ASC'?1:-1;i++}else if(expr.k==='lit'||expr.k==='call'&&['TRUE','FALSE'].includes(expr.name))fail('CONCATENATEX order must be ASC or DESC',expr);by.push({expr,dir})}
+   const items=tab(a,c).map(r=>({text:str(scalar(val(b,row(c,r)),b)),keys:by.map(x=>scalar(val(x.expr,row(c,r)),x.expr))})),joint=d?str(V(d)):'';items.sort((x,y)=>{for(let i=0;i<by.length;i++){const order=cmp(x.keys[i],y.keys[i],n)*by[i].dir;if(order)return order}return 0});return items.length?items.map(x=>x.text).join(joint):null}
+  if(f==='LOOKUPVALUE'){const target=col(a),home=cols.get(target.id).t,other=(A.length-1)%2===1,pairs=[];for(let i=1;i+1<A.length;i+=2)pairs.push([col(A[i]),scalar(V(A[i+1]),A[i+1])]);const fallback=other?V(A.at(-1)):null
+   const cleared=remove(transition(c,n),[{k:'name',name:home.name,src:n.src,span:n.span}],n),found=visible(ensureAll(table(home.name,n)),cleared).filter(r=>{const wide=related(r,cleared);return pairs.every(([x,v])=>{if(!Object.hasOwn(wide,x.id))fail('LOOKUPVALUE search column must be in the result table or one related to it',n);return key(wide[x.id])===key(v)})}),values=distinct(found.map(r=>r[target.id]??null))
+   if(values.length>1&&!other)fail('LOOKUPVALUE found more than one value',n);return values.length===1?values[0]:fallback}
+  if(f==='UNION'){const tables=A.map(x=>tab(x,c)).filter(x=>x.length);if(!tables.length)return [];const shape=tables.map(rows=>ordered(rows[0]));if(shape.some(x=>x.length!==shape[0].length))fail('UNION tables need the same number of columns',n)
+   const ids=shape[0].map((id,i)=>shape.every(x=>x[i]===id)?id:'@'+(cols.get(id)?.name||id.slice(1)));if(new Set(ids).size<ids.length)fail('UNION cannot name its columns apart',n);if(tables.reduce((s,x)=>s+x.length,0)>50000)fail('UNION budget exceeded',n)
+   return tables.flatMap((rows,t)=>rows.map(r=>Object.fromEntries(ids.map((id,i)=>[id,r[shape[t][i]]]))))}
+  if(f==='TREATAS'){const rows=tab(a,c),targets=A.slice(1).map(col);if(!rows.length)return [];const source=ordered(rows[0]);if(source.length!==targets.length)fail('TREATAS needs one column for each column of its table',n)
+   const known=targets.map(x=>new Set(columnRows(x,{...c,filters:root.filters}).map(key)));return unique(rows.map(r=>Object.fromEntries(targets.map((x,i)=>[x.id,r[source[i]]]))).filter(r=>targets.every((x,i)=>known[i].has(key(r[x.id])))))}
+  if(f==='SUMMARIZE'){const groups=A.slice(1).map(x=>x.k==='ref'&&x.table?col(x):fail('SUMMARIZE supports group columns only; add values with ADDCOLUMNS',x))
+   return unique(tab(a,c).map(r=>{const wide=related(r,c);return Object.fromEntries(groups.map(x=>{if(!Object.hasOwn(wide,x.id))fail('SUMMARIZE column is not related to the table: '+x.name,n);return [x.id,wide[x.id]]}))}))}
   if(f==='CROSSJOIN')return A.map(x=>tab(x,c)).reduce((l,r)=>{if(l.length*r.length>50000)fail('CROSSJOIN budget exceeded',n);if(l.length&&r.length&&Object.keys(l[0]).some(k=>Object.hasOwn(r[0],k)))fail('CROSSJOIN overlapping lineage',n);return l.flatMap(a=>r.map(b=>({...a,...b})))})
   if(f==='COUNTROWS')return tab(a,c).length||null
   if(f==='FILTER')return tab(a,c).filter(r=>bool(val(b,row(c,r)),b))

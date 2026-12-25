@@ -5,7 +5,7 @@ for(const [range,names] of Object.entries({
  '1':'PRODUCT MEDIAN VAR.P VAR.S STDEV.P STDEV.S ISEMPTY ISNONTEXT ISEVEN ISODD UNICODE UNICHAR FACT ACOS ASIN ATAN COSH SINH TANH SUM AVERAGE COUNT COUNTA COUNTBLANK DISTINCTCOUNT DISTINCTCOUNTNOBLANK COUNTROWS VALUES DISTINCT RELATED HASONEVALUE HASONEFILTER ISFILTERED ISCROSSFILTERED FILTERS KEEPFILTERS NOT ISBLANK ISNUMBER ISTEXT ISLOGICAL ABS INT SIGN SQRT EXP LN LOG10 SIN COS TAN DEGREES RADIANS LEN TRIM UPPER LOWER YEAR MONTH DAY',
  '1:2':'MIN MAX SELECTEDVALUE LEFT RIGHT LOG TRUNC',
  '2':'CALENDAR IFERROR FORMAT MEDIANX PERCENTILE.INC PERCENTILE.EXC CONCATENATE CONTAINSSTRING CONTAINSSTRINGEXACT QUOTIENT SUMX MINX MAXX AVERAGEX COUNTX COUNTAX PRODUCTX FILTER USERELATIONSHIP AND OR EXACT POWER MOD ROUND ROUNDUP ROUNDDOWN REPT',
- '2:3':'IF DIVIDE GENERATESERIES','3':'DATEDIFF DATE MID PERCENTILEX.INC PERCENTILEX.EXC','4':'REPLACE','2:4':'FIND SEARCH','3:4':'SUBSTITUTE TOPN','1:999':'CALCULATE CALCULATETABLE ALL SUMMARIZECOLUMNS','0:999':'REMOVEFILTERS','2:999':'ROW COALESCE SWITCH CROSSJOIN','3:999':'ADDCOLUMNS SELECTCOLUMNS'
+ '2:3':'IF DIVIDE GENERATESERIES','3':'DATEDIFF DATE MID PERCENTILEX.INC PERCENTILEX.EXC','4':'REPLACE','2:4':'FIND SEARCH','3:4':'SUBSTITUTE TOPN','2:5':'RANKX','1:999':'CALCULATE CALCULATETABLE ALL SUMMARIZECOLUMNS','0:999':'REMOVEFILTERS','2:999':'CONCATENATEX UNION TREATAS SUMMARIZE ROW COALESCE SWITCH CROSSJOIN','3:999':'LOOKUPVALUE ADDCOLUMNS SELECTCOLUMNS'
 }))for(const name of names.split(' '))specs.set(name,range.split(':').map(Number))
 export const functions=[...specs.keys()].sort()
 const prec={'||':1,'&&':2,'=':3,'==':3,'<>':3,'>':3,'<':3,'<=':3,'>=':3,'&':4,'+':5,'-':5,'*':6,'/':6,'^':7}
@@ -30,7 +30,7 @@ export function parse(text,query=false,src='Query'){
   else if(/^[.\d]/.test(t.raw)&&Number.isFinite(+t.raw))n=node(t,'lit',{value:+take().raw})
   else {const table=t.raw.startsWith('[')?null:name()
    if(peek().raw.startsWith('['))n=node(t,'ref',{table,name:field()})
-   else if(eat('(')){const args=eat(')')?[]:list(()=>expr());if(args.length)need(')');n=node(t,'call',{name:t.u,args});const s=specs.get(t.u);if(!s||args.length<s[0]||args.length>(s[1]??s[0]))fail('Unsupported function or signature: '+t.raw,n)}
+   else if(eat('(')){let at=0;const args=eat(')')?[]:list(()=>at++>=2&&t.u==='RANKX'&&(peek().u===','||peek().u===')')?node(t,'skip',{}):expr());if(args.length)need(')');n=node(t,'call',{name:t.u,args});const s=specs.get(t.u);if(!s||args.length<s[0]||args.length>(s[1]??s[0]))fail('Unsupported function or signature: '+t.raw,n)}
    else n=node(t,'name',{name:table})
   }
   while(prec[peek().u]>=min){const op=take().u;n=node(t,'op',{op,x:n,y:expr(prec[op]+1)})}return n

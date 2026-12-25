@@ -200,6 +200,22 @@ eq('an empty filter table gives BLANK',given('ISBLANK(CALCULATE([S],FILTER(ALL(D
 eq('a filter table replaces the outer filter',given('CALCULATE(CALCULATE([S],FILTER(ALL(D[name]),D[name]="Blue")),D[name]="Red")'),given('CALCULATE([S],D[name]="Blue")'))
 eq('KEEPFILTERS intersects a filter table',given('ISBLANK(CALCULATE(CALCULATE([S],KEEPFILTERS(FILTER(ALL(D[name]),D[name]="Blue"))),D[name]="Red"))'),true)
 eq('a filter table over several columns is refused',given('CALCULATE([S],FILTER(D,TRUE()))'),'A filter table needs exactly one model column')
+const two=()=>{const sales=bind('Sales',{columns:['pid','rep','v'],rows:[[1,'a',10],[1,'b',20],[2,'a',20],[3,'c',5],[9,'c',1]]},'fs'),items=bind('Item',{columns:['id','name','group'],rows:[[1,'Pen','Office'],[2,'Desk','Home'],[3,'Lamp','Home'],[4,'Mug','Home']]},'fi');return {name:'f',tables:[sales,items],rels:[{id:'fr',from:'fsc0',to:'fic0',active:true}],measures:[{id:'fm',table:'Sales',name:'Total',expr:'SUM(Sales[v])'}]}}
+const rows=q=>{try{return run(two(),{query:q}).results[0].rows}catch(e){return e.message}},single=q=>{const out=rows('EVALUATE ROW("v",'+q+')');return typeof out==='string'?out:out[0].v}
+const ranked=extra=>rows('EVALUATE ADDCOLUMNS(VALUES(Item[name]),"r",RANKX(ALL(Item[name]),[Total]'+extra+')) ORDER BY Item[name]').map(r=>r.r)
+eq('RANKX ranks high to low, blank member included',ranked(''),[4,2,3,5,1])
+eq('RANKX ascending and dense',[ranked(',,ASC'),ranked(',,,Dense'),ranked(',,DESC,"Skip"')],[[2,4,3,1,5],[4,2,3,5,1],[4,2,3,5,1]])
+eq('RANKX places a value that is not in the list',[single('RANKX(ALL(Item[name]),[Total],25)'),single('RANKX(ALL(Item[name]),[Total],25,ASC)')],[2,5])
+eq('CONCATENATEX joins in the requested order',[single('CONCATENATEX(Item,Item[name],", ",Item[name])'),single('CONCATENATEX(Item,Item[name],"|",Item[group],ASC,Item[name],DESC)'),single('ISBLANK(CONCATENATEX(FILTER(Item,FALSE()),Item[name]))')],['Desk, Lamp, Mug, Pen','Mug|Lamp|Desk|Pen',true])
+eq('LOOKUPVALUE ignores filters on its own table',single('CALCULATE(LOOKUPVALUE(Item[name],Item[id],2),Item[name]="Pen")'),'Desk')
+eq('LOOKUPVALUE missing and ambiguous',[single('LOOKUPVALUE(Item[name],Item[id],99,"none")'),single('ISBLANK(LOOKUPVALUE(Item[name],Item[id],99))'),single('LOOKUPVALUE(Item[name],Item[group],"Home")'),single('LOOKUPVALUE(Item[name],Item[group],"Home","many")'),single('LOOKUPVALUE(Item[group],Item[group],"Home")')],['none',true,'LOOKUPVALUE found more than one value','many','Home'])
+eq('LOOKUPVALUE works row by row',rows('EVALUATE ADDCOLUMNS(Sales,"n",LOOKUPVALUE(Item[name],Item[id],Sales[pid])) ORDER BY Sales[v], Sales[pid]').map(r=>r.n),[null,'Lamp','Pen','Pen','Desk'])
+eq('UNION keeps duplicates and first names',rows('EVALUATE UNION(ROW("x",1),ROW("y",1),ROW("z",2))'),[{x:1},{x:1},{x:2}])
+eq('UNION keeps lineage when every side shares it',[single('CALCULATE([Total],FILTER(UNION(VALUES(Item[id]),VALUES(Item[id])),Item[id]=1))'),single('COUNTROWS(UNION(VALUES(Item[name]),VALUES(Item[name])))')],[30,10])
+eq('UNION needs equal widths',single('COUNTROWS(UNION(Item,VALUES(Item[id])))'),'UNION tables need the same number of columns')
+eq('TREATAS applies values as a filter',[single('CALCULATE([Total],TREATAS(ROW("k",1),Item[id]))'),single('CALCULATE([Total],TREATAS(UNION(ROW("k",2),ROW("k",3),ROW("k",77)),Item[id]))'),single('ISBLANK(CALCULATE([Total],TREATAS(ROW("k",77),Item[id])))')],[30,25,true])
+eq('SUMMARIZE groups across a relationship',rows('EVALUATE SUMMARIZE(Sales,Item[group]) ORDER BY Item[group]'),[{'Item[group]':null},{'Item[group]':'Home'},{'Item[group]':'Office'}])
+eq('SUMMARIZE refuses extension columns',rows('EVALUATE SUMMARIZE(Sales,Item[group],"t",[Total])'),'SUMMARIZE supports group columns only; add values with ADDCOLUMNS')
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
