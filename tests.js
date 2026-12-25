@@ -194,6 +194,12 @@ const asked=run(fed.model,{query:'EVALUATE SUMMARIZECOLUMNS(AutoDates[Month],"n"
 eq('a timestamp joins its calendar day',asked,[{'AutoDates[Month]':'July',n:1},{'AutoDates[Month]':'March',n:1}])
 eq('a one-to-one lookup works',run(fed.model,{query:'EVALUATE SELECTCOLUMNS(Projects,"s",Projects[State])'}).results[0].rows.map(r=>r.s),['late','ok'])
 eq('but its filter does not propagate',(()=>{try{run(fed.model,{query:'EVALUATE ROW("n",CALCULATE([Count],Base[Days]>10))'})}catch(e){return e.message}})(),'Unsupported relationship path: Base → Projects')
+const given=q=>{try{return run(m,{query:'EVALUATE ROW("v",'+q+')'}).results[0].rows[0].v}catch(e){return e.message}}
+eq('FILTER works as a CALCULATE filter',given('CALCULATE([S],FILTER(ALL(D[name]),D[name]="Red"))'),given('CALCULATE([S],D[name]="Red")'))
+eq('an empty filter table gives BLANK',given('ISBLANK(CALCULATE([S],FILTER(ALL(D[name]),FALSE())))'),true)
+eq('a filter table replaces the outer filter',given('CALCULATE(CALCULATE([S],FILTER(ALL(D[name]),D[name]="Blue")),D[name]="Red")'),given('CALCULATE([S],D[name]="Blue")'))
+eq('KEEPFILTERS intersects a filter table',given('ISBLANK(CALCULATE(CALCULATE([S],KEEPFILTERS(FILTER(ALL(D[name]),D[name]="Blue"))),D[name]="Red"))'),true)
+eq('a filter table over several columns is refused',given('CALCULATE([S],FILTER(D,TRUE()))'),'A filter table needs exactly one model column')
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

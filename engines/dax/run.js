@@ -73,6 +73,7 @@ export function run(model,job){
   if(args[0].k==='name'&&args.length===1)ids=[...expand(table(args[0].name,n),c)].flatMap(t=>t.cols.map(x=>x.id));else {ids=args.map(x=>col(x).id);if(new Set(ids.map(id=>cols.get(id).t)).size>1)fail('Expected columns from one table',n)}
   const filters=new Map(c.filters);ids.forEach(id=>filters.delete(id));return {...c,filters}
  }
+ function lineage(a){if(a.k!=='call')return null;if(['VALUES','DISTINCT','ALL'].includes(a.name))return a.args.length===1&&a.args[0].table?col(a.args[0]):null;if(a.name==='FILTER')return lineage(a.args[0]);if(['TREATAS','SUMMARIZE'].includes(a.name))return a.args.length===2?col(a.args[1]):null;return null}
  function calculate(n,c){const mods=[],pred=[]
   for(let a of n.args.slice(1)){
    if(a.k==='call'&&['ALL','REMOVEFILTERS','USERELATIONSHIP'].includes(a.name)){mods.push(a);continue}
@@ -80,6 +81,7 @@ export function run(model,job){
    if(a.k==='op'&&['=','==','<>','<','>','<=','>='].includes(a.op)){
     const x=col(a.x),rhs=val(a.y,c),values=distinct(columnRows(x,{...c,filters:root.filters})).filter(v=>op(a,v,rhs));pred.push({x,values,keep,a})
    }else if(a.k==='call'&&['VALUES','DISTINCT'].includes(a.name)){const x=col(a.args[0]);pred.push({x,values:tab(a,c).map(r=>r[x.id]),keep,a})}
+   else if(a.k==='call'){const rows=tab(a,c),ids=rows.length?Object.keys(rows[0]):[],x=rows.length?ids.length===1&&cols.get(ids[0]):lineage(a);if(!x)fail(ids.length>1?'A filter table needs exactly one model column':'Unsupported CALCULATE filter: '+a.name,a);pred.push({x:x.t?x.t.cols.find(y=>y.id===x.id):x,values:rows.map(r=>r[x.id]),keep,a})}
    else fail('Unsupported CALCULATE filter: '+(a.name||a.op||a.k),a)
   }
   let out=transition(c,n)
@@ -180,7 +182,7 @@ export function run(model,job){
    if(['CALCULATE','CALCULATETABLE'].includes(n.name))for(const a of n.args.slice(1)){
     const f=a.name==='KEEPFILTERS'?a.args[0]:a
     if(f.k==='op'&&['=','==','<>','>','<','>=','<='].includes(f.op)){col(f.x);if(f.y.k==='ref'||f.y.k==='call'&&f.y.name==='CALCULATE')fail('Unsupported CALCULATE predicate',f.y)}
-    else if(f.k!=='call'||!['ALL','REMOVEFILTERS','USERELATIONSHIP','VALUES','DISTINCT'].includes(f.name))fail('Unsupported CALCULATE filter: '+(f.name||f.op||f.k),f)
+    else if(f.k!=='call'||!['ALL','REMOVEFILTERS','USERELATIONSHIP','VALUES','DISTINCT','FILTER','TREATAS','SUMMARIZE'].includes(f.name))fail('Unsupported CALCULATE filter: '+(f.name||f.op||f.k),f)
    }
    n.args.forEach((x,i)=>preflight(x,n,i))
   }
