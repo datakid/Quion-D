@@ -43,19 +43,22 @@ export function schema(m){
  for(const x of m.inventory?.skipped||[])if(x.kind==='calculationGroup')warn(`Calculation group at ${x.where} is not applied to results`,true)
  function check(a){const names=new Set;for(const x of a){if(!x.id||ids.has(x.id)||!x.name||names.has(upper(x.name)))fail('Duplicate or missing identity: '+x.name);ids.add(x.id);names.add(upper(x.name))}}
  check(m.tables);check(m.measures)
- for(const t of m.tables){check(t.cols);if(t.n!=null&&(!Number.isInteger(t.n)||t.n<0||t.n>50000))fail('Invalid row count: '+t.name);if(t.n==null)warn(t.name+': data not bound');for(const c of t.cols){cols.set(c.id,{...c,t});if(t.n!=null&&!c.expr&&c.values?.length!==t.n)fail('Invalid vector '+c.name)}}
- const edges=[]
- for(const r of m.rels){if(!r.id||ids.has(r.id))warn('Duplicate or missing relationship identity: '+r.id);ids.add(r.id);const a=cols.get(r.from),b=cols.get(r.to);if(!a||!b||r.blocked||r.direction&&r.direction!=='oneDirection'||r.cardinality&&r.cardinality!=='manyToOne'||typeof r.active!=='boolean'){warn('Unsupported or unresolved relationship '+r.id);continue}
+ for(const t of m.tables){check(t.cols);if(t.n!=null&&(!Number.isInteger(t.n)||t.n<0||t.n>50000))fail('Invalid row count: '+t.name);if(t.n==null)warn(t.expr?`${t.name}: calculated table waits for its source data${t.pending?' · '+t.pending:''}`:t.name+': data not bound',true);for(const c of t.cols){cols.set(c.id,{...c,t});if(t.n!=null&&!c.expr&&c.values?.length!==t.n)fail('Invalid vector '+c.name)}}
+ const edges=[],blocked=[]
+ for(const r of m.rels){if(!r.id||ids.has(r.id))warn('Duplicate or missing relationship identity: '+r.id);ids.add(r.id);const a=cols.get(r.from),b=cols.get(r.to);if(!a||!b||typeof r.active!=='boolean'){warn('Unresolved relationship '+r.id);continue}
+  if(a.t.n==null||b.t.n==null)continue
+  if(r.blocked||r.direction&&r.direction!=='oneDirection'||r.cardinality&&r.cardinality!=='manyToOne'){if(r.active){blocked.push({a,b});warn(`Unsupported relationship ${a.t.name}[${a.name}] ↔ ${b.t.name}[${b.name}]: queries that need it are refused`,true)}continue}
+  const join=r.datePartOnly?v=>v==null?v:key(String(v).slice(0,10)):key
   if(a.type!==b.type&&!(temporal(a.type)&&temporal(b.type))||a.expr||b.expr)warn('Incompatible or calculated keys: '+a.name+' → '+b.name)
   const map=new Map,missing=[]
-  const bad=new Set;b.values?.forEach((x,i)=>{const k=key(x);if(x==null)bad.add(i);else if(map.has(k))bad.add(map.get(k)).add(i);map.set(k,i)})
+  const bad=new Set;b.values?.forEach((x,i)=>{const k=join(x);if(x==null)bad.add(i);else if(map.has(k))bad.add(map.get(k)).add(i);map.set(k,i)})
   if(bad.size){const at=[...bad].sort((x,y)=>x-y);warn(`${b.t.name}[${b.name}] blank or duplicate · rows ${at.slice(0,20).map(i=>i+1)}`,false,b.t.id,at)}
-  if(b.values)a.values?.forEach((x,i)=>{if(!map.has(key(x)))missing.push(i)})
+  if(b.values)a.values?.forEach((x,i)=>{if(!map.has(join(x)))missing.push(i)})
   if(missing.length)warn(`${a.t.name}[${a.name}] · ${missing.length} unmatched, retained · rows ${missing.slice(0,20).map(i=>i+1)}`,true,a.t.id,missing)
-  edges.push({...r,a,b,map,missing})
+  edges.push({...r,a,b,map,missing,join})
  }
  function paths(active){for(const t of m.tables){const seen=new Set;function walk(t){if(seen.has(t))fail('Cycle or ambiguous path: '+t.name);seen.add(t);for(const e of active)if(e.a.t===t)walk(e.b.t)}walk(t)}}
  try{paths(edges.filter(e=>e.active))}catch(e){warn(e.message)}
  if(m.date){const c=cols.get(m.date),v=c?.values?.slice().sort();if(!temporal(c?.type)||!v?.length||v.some((x,i)=>x?.length!==10||i&&Date.parse(x)-Date.parse(v[i-1])!==86400000))warn('Date key must be unique, continuous, nonblank dates')}
- return {cols,edges,issues,paths}
+ return {cols,edges,blocked,issues,paths}
 }

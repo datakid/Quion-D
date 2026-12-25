@@ -37,14 +37,14 @@ const trace=run(m,{query:'SUMX(D,[S])'}).trace;eq('transition count',trace.filte
 for(const query of ['IF(TRUE(),1,FAKE(1))','TOTALYTD([S],D[k])','CALCULATE([S],FILTER(D,D[k]=1))']){try{run(m,{query});eq('refusal '+query,false,true)}catch(e){eq('span '+query,!!e.span,true)}}
 const starter=await request(sample(),'model');const calls=[...Object.keys(cases),q,starterQuery].join(' ');log('Recognized names: '+starter.functions.length+'; no direct call fixture: '+starter.functions.filter(x=>!calls.includes(x+'(')).join(', '));eq('valid star',starter.issues.every(x=>x.warning),true);const s=await request({model:starter.model,job:{query:starterQuery}});eq('starter sets',s.results.map(x=>x.rows.length),[5,1]);const abort=request({model:m,job:{query:'1'}});runtime.cancel();eq('cancel',await abort.catch(e=>e.message),'Cancelled')
 const model=starter.model;const cells=run(model,{measure:'Net Sales',rows:['cc1','cc2'],columns:['dc1'],filters:[['dc2',2025]]});eq('subtotal and grand total traces',cells.cells.flat().every(x=>cells.trace[x.first].value===x.value),true);eq('hierarchy count',cells.rows.length,11);eq('grand total agrees with query',cells.cells.at(-1).at(-1).value,s.results[1].rows[0].Total);const changed=structuredClone(model);changed.tables[3].cols[0].values[1]='2025-02-01';eq('broken date',schema(changed).issues.some(x=>x.message.includes('Date key')),true)
-const csv=await load([new File(['k,v\n1,2\n2,4'],'F.csv')],empty());eq('Kit CSV',(await request(csv,'model')).model.tables[0].cols[1].values,[2,4]);const metadata=JSON.stringify({model:{tables:[{name:'T',columns:[{name:'x',dataType:'int64'}],measures:[{name:'Value',expression:'SUM(T[x])'}]}]}});const bim=await load([new File([metadata],'model.bim')]);eq('unbound BIM',schema(bim.model).issues[0].warning,false);const tmdl=await load([new File(['table T\n  measure Total = SUM(T[x])\n  column x\n    dataType: int64'],'T.tmdl')]);eq('TMDL',tmdl.model.measures[0].expr,'SUM(T[x])');
+const csv=await load([new File(['k,v\n1,2\n2,4'],'F.csv')],empty());eq('Kit CSV',(await request(csv,'model')).model.tables[0].cols[1].values,[2,4]);const metadata=JSON.stringify({model:{tables:[{name:'T',columns:[{name:'x',dataType:'int64'}],measures:[{name:'Value',expression:'SUM(T[x])'}]}]}});const bim=await load([new File([metadata],'model.bim')]);eq('unbound BIM warns',schema(bim.model).issues[0].warning,true);let refused='';try{run(bim.model,{query:'EVALUATE ROW("v",[Value])'})}catch(e){refused=e.message}eq('a query on unbound data is refused',refused,'T: data not bound');const tmdl=await load([new File(['table T\n  measure Total = SUM(T[x])\n  column x\n    dataType: int64'],'T.tmdl')]);eq('TMDL',tmdl.model.measures[0].expr,'SUM(T[x])');
 const file=new File([zipFiles(new Map([['DataModelSchema',metadata]]))],'model.pbit');eq('synthetic PBIT',(await load([file])).model.measures.length,1)
 const many=JSON.parse(metadata);many.model.tables[0].measures=Array.from({length:105},(_,i)=>({name:'M'+i,expression:i?'[M'+(i-1)+'] + 1':'SUM(T[x])'}))
 const large=new File([zipFiles(new Map([['DataModelSchema',JSON.stringify(many)]]))],'review.pbit')
 const unbound=await request(await load([large]),'model');eq('synthetic PBIT inventory',unbound.model.measures.length,105)
 const ids=unbound.model.measures.map(x=>x.id)
 eq('upstream',unbound.graph[ids[104]].uses,[ids[103]]);eq('downstream',unbound.graph[ids[0]].usedBy,[ids[1]])
-eq('unbound execution refused',await request({model:unbound.model,job:{query:'[M0]'}}).then(()=>false,e=>e.message.includes('not bound')),true)
+eq('unbound execution refused',await request({model:unbound.model,job:{query:'EVALUATE ROW("v",COUNTROWS('+JSON.stringify(unbound.model.tables[0].name).replaceAll('"',"'")+'))'}}).then(()=>false,e=>e.message.includes('not bound')),true)
 const reviewModel=structuredClone(m);reviewModel.measures[0].expr='[A]';reviewModel.measures[1].expr='[S] & "[Phantom]/"'
 const review=await request({model:reviewModel},'model');eq('cycle',review.graph.s.cycle,true);eq('ignore quoted refs',review.graph.a.unknown,[]);eq('ignore quoted division',review.graph.a.division,false)
 eq('profile previews',cells.profile.previewRows,cells.trace.reduce((n,t)=>n+(t.preview?.length||0),0));eq('profile scans',cells.profile.scans>0,true)
@@ -147,6 +147,18 @@ eq('hours around daylight saving changes survive',await read1([[40629.0416666667
 eq('time-only cells sit on the DAX zero date',await read1([[0.5625,'hh:mm']]),['1899-12-30T13:30:00'])
 eq('1904 workbooks keep their dates',await read1([[1,'yyyy-mm-dd']],true),['1904-01-02'])
 eq('elapsed durations and plain numbers stay numbers',await read1([[1.5,'[h]:mm'],[45658,'0.00']]),[1.5,45658])
+const ask=(model,q)=>{try{return run(model,{query:q}).results[0].rows}catch(e){return e.message}}
+const part=()=>{const sales=bind('Sales',{columns:['pid','at','v'],rows:[[1,'2025-01-01 13:30',10],[2,'2025-01-02',20]]},'ps'),days=bind('Day',{columns:['d'],rows:[['2025-01-01'],['2025-01-02']]},'pd'),target=bind('Target',{columns:['pid','goal'],rows:[[1,100],[2,200]]},'pt')
+ return {name:'p',tables:[sales,days,target,{id:'pu',name:'Later',n:null,cols:[{id:'puc',name:'x',type:'integer'}]}],rels:[{id:'pr1',from:'psc1',to:'pdc0',active:true,datePartOnly:true},{id:'pr2',from:'ptc0',to:'psc0',active:true,blocked:true},{id:'pr3',from:'psc0',to:'puc',active:true}],measures:[]}}
+eq('unbound tables do not block others',ask(part(),'EVALUATE ROW("v",SUM(Sales[v]))'),[{v:30}])
+eq('a date-only join matches the day',ask(part(),'EVALUATE ROW("v",CALCULATE(SUM(Sales[v]),Day[d]=DATE(2025,1,1)),"r",MAXX(Sales,DAY(RELATED(Day[d]))))'),[{v:10,r:2}])
+eq('unsupported relationship does not block unrelated queries',ask(part(),'EVALUATE ROW("v",SUM(Target[goal]))'),[{v:300}])
+eq('a filter that needs it is refused',ask(part(),'EVALUATE ROW("v",CALCULATE(SUM(Target[goal]),Sales[pid]=1))'),'Unsupported relationship path: Sales → Target')
+eq('the other direction is refused too',ask(part(),'EVALUATE ROW("v",CALCULATE(SUM(Sales[v]),Target[pid]=1))'),'Unsupported relationship path: Target → Sales')
+const broken=()=>{const x=part();x.tables[0].cols.push({id:'psx',name:'bad',expr:'NOSUCH([v])'},{id:'psy',name:'double',expr:'[v]*2'});return x}
+eq('a broken calculated column leaves others usable',ask(broken(),'EVALUATE ROW("v",SUMX(Sales,Sales[double]))'),[{v:60}])
+eq('using it names it',ask(broken(),'EVALUATE ROW("v",SUMX(Sales,Sales[bad]))').startsWith('Calculated column Sales[bad]:'),true)
+eq('a table result never drops it silently',ask(broken(),'EVALUATE Sales').startsWith('Calculated column Sales[bad]:'),true)
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

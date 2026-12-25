@@ -8,19 +8,19 @@ const row=(c,r)=>({...c,rows:[...c.rows,r]})
 const set=(c,id,values,keep=false)=>{const filters=new Map(c.filters),prev=filters.get(id),next=new Set(values.map(key));filters.set(id,keep&&prev?new Set([...prev].filter(x=>next.has(x))):next);return {...c,filters}}
 export function run(model,job){
  const m=structuredClone(model),q=job.query!=null?parse(job.query,true):{defs:[]}
- const table=(name,n)=>find(m.tables,name)||fail('Unknown table: '+name,n)
+ const table=(name,n)=>{const t=find(m.tables,name)||fail('Unknown table: '+name,n);if(t.n==null)fail(t.name+': data not bound'+(t.pending?' · '+t.pending:''),n);return t}
  for(const d of q.defs){if(d.kind==='MEASURE'){table(d.table,d.ast);m.measures=m.measures.filter(x=>upper(x.name)!==upper(d.name));m.measures.push({...d,id:'query:'+d.name})}
  if(d.kind==='COLUMN')table(d.table,d.ast).cols.push({...d,id:'query:'+d.table+':'+d.name,expr:'query'})}
- const {cols,edges,issues,paths}=schema(m),bad=issues.find(i=>!i.warning);if(bad)fail(bad.message)
+ const {cols,edges,blocked,issues,paths}=schema(m),bad=issues.find(i=>!i.warning);if(bad)fail(bad.message)
  const col=n=>n?.k==='ref'&&n.table&&find(table(n.table,n).cols,n.name)||fail(`Expected qualified column: ${n?.name||n?.k}`,n)
  const label=id=>{const c=cols.get(id);return c?`${c.t.name}[${c.name}]`:id.slice(1)}
  const format=r=>Object.fromEntries(Object.entries(r).map(([id,v])=>[label(id),v]))
  const root={rows:[],filters:new Map,active:edges.filter(x=>x.active),vars:new Map,stack:[]}
  const data=new Map,definitions=new Map,computing=new Set,origin=new WeakMap
- for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);rows.forEach((r,i)=>origin.set(r,[t.id,i]));for(const c of t.cols)if(!c.expr)c.values.forEach((v,i)=>rows[i][c.id]=v)}
+ for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);rows.forEach((r,i)=>origin.set(r,[t.id,i]));for(const c of t.cols)if(!c.expr&&t.n!=null)c.values.forEach((v,i)=>rows[i][c.id]=v)}
  function expand(t,c,out=new Set){out.add(t);for(const e of c.active)if(e.a.t===t)expand(e.b.t,c,out);return out}
  function related(r,c){const obj={...r};for(const e of c.active)if(Object.hasOwn(r,e.a.id)){
-  const i=e.map.get(key(r[e.a.id])),v=data.get(e.b.t)[i]||Object.fromEntries(e.b.t.cols.map(x=>[x.id,null]));Object.assign(obj,related(v,c))
+  const i=e.map.get(e.join(r[e.a.id])),v=data.get(e.b.t)[i]||Object.fromEntries(e.b.t.cols.map(x=>[x.id,null]));Object.assign(obj,related(v,c))
  }return obj}
  const cache=new WeakMap,profile={scans:0,inputRows:0,cacheHits:0,previewRows:0}
  const indexes=new WeakMap,keysets=new WeakMap
@@ -30,16 +30,18 @@ export function run(model,job){
   for(const {column,values} of tests){if(cols.get(column).expr)continue;const buckets=[],held=index(t,column);let n=0;for(const v of values){const bucket=held.get(v);if(bucket){n+=bucket.length;buckets.push(bucket)}if(n>=size)break}if(n<size){size=n;best=buckets}}
   if(!best)return all;return (best.length===1?best[0]:best.flat().sort((a,b)=>a-b)).map(i=>all[i])
  }
+ function requirePath(t,c){for(const {a,b} of blocked)for(const [near,far] of [[a.t,b.t],[b.t,a.t]])if(near===t&&far!==t){const reach=expand(far,c);if([...c.filters.keys()].some(id=>reach.has(cols.get(id)?.t)))fail(`Unsupported relationship path: ${far.name} → ${t.name}`)}}
  function visible(t,c,unknown=false){
+  if(blocked.length)requirePath(t,c)
   let mem=cache.get(c.filters);if(!mem)cache.set(c.filters,mem=new Map)
   const id=JSON.stringify([t.id,c.active.map(x=>x.id),unknown]);if(mem.has(id)){profile.cacheHits++;return mem.get(id)}
   const direct=[...c.filters].filter(([id])=>cols.get(id)?.t===t).map(([column,values])=>({column,values}))
   const links=c.active.filter(e=>e.a.t===t).map(e=>{const found=visible(e.b.t,c,true);return {edge:e,column:e.a.id,values:memo(keysets,found,e.b.id,()=>new Set(found.map(r=>key(r[e.b.id]))))}})
-  let rows=narrow(t,[...direct,...links.filter(x=>!x.values.has(null))])
+  let rows=narrow(t,[...direct,...links.filter(x=>!x.values.has(null)&&!x.edge.datePartOnly)])
   profile.scans++;profile.inputRows+=rows.length
   if(unknown&&c.active.some(e=>e.b.t===t&&e.missing.length))rows=[...rows,Object.fromEntries(t.cols.map(x=>[x.id,null]))]
   for(const {column,values} of direct)rows=rows.filter(r=>values.has(key(r[column])))
-  for(const {edge,column,values} of links)rows=rows.filter(r=>{const v=key(r[column]);return values.has(edge.map.has(v)?v:null)})
+  for(const {edge,column,values} of links)rows=rows.filter(r=>{const v=edge.join(r[column]);return values.has(edge.map.has(v)?v:null)})
   mem.set(id,rows);return rows
  }
  function columnRows(x,c,unknown=true){ensure(x);return visible(cols.get(x.id).t,c,unknown).map(r=>r[x.id])}
@@ -53,8 +55,10 @@ export function run(model,job){
   let out={...c,rows:[]};for(const r of c.rows)for(const [id,v] of Object.entries(related(r,c))){if(!cols.has(id))fail('Transition without lineage: '+label(id),n);out=set(out,id,[v])}
   log('Context transition',c,n,{output:context(out)});return out
  }
- function ensure(x){if(!x.expr||x.values)return;if(computing.has(x.id))fail('Calculated column cycle: '+x.name);computing.add(x.id)
-  const t=cols.get(x.id).t,ast=x.ast||parse(x.expr,false,label(x.id));const values=data.get(t).map(r=>scalar(ev(ast,row(root,r)),ast));x.type=infer(values);x.values=values;values.forEach((v,i)=>data.get(t)[i][x.id]=v);computing.delete(x.id)
+ function ensure(x){if(!x.expr||x.values)return;if(x.failed)fail(x.failed);if(computing.has(x.id))fail('Calculated column cycle: '+x.name);computing.add(x.id)
+  try{
+  const t=cols.get(x.id).t,ast=x.ast||parse(x.expr,false,label(x.id));const values=data.get(t).map(r=>scalar(ev(ast,row(root,r)),ast));x.type=infer(values);x.values=values;values.forEach((v,i)=>data.get(t)[i][x.id]=v)
+  }catch(e){const message=`Calculated column ${label(x.id)}: ${e.message.replace(/^Calculated column [^:]+: /,'')}`;if(!/budget/i.test(e.message))x.failed=message;e.message=message;throw e}finally{computing.delete(x.id)}
  }
  function ev(n,c){const old=parent,a=n.k==='lit'?null:log(n.k==='ref'?'['+n.name+']':n.name||n.op||'VAR',c,n);if(a)parent=a.id
   try{const v=evaluate(n,c);if(v===undefined||typeof v==='number'&&!Number.isFinite(v))fail('Unsupported non-finite or missing result: '+(n.name||n.op),n);if(a){a.type=Array.isArray(v)?'table':v===null?'blank':typeof v;if(Array.isArray(v))Object.assign(a,snapshot(v));else a.value=v}return v}
@@ -178,18 +182,19 @@ export function run(model,job){
  for(const d of q.defs)preflight(d.ast)
  for(const s of q.sets||[]){preflight(s.ast);for(const o of s.order)preflight(o.x);for(const a of s.start)preflight(a)}
  if(job.measure)preflight({k:'ref',name:job.measure})
- for(const t of m.tables)for(const x of t.cols)ensure(x)
+ if(!job.lazy)for(const t of m.tables)if(t.n!=null)for(const x of t.cols)try{ensure(x)}catch(e){if(/budget/i.test(e.message))throw e}
  for(const d of q.defs)if(['VAR','TABLE'].includes(d.kind)){if(root.vars.has(upper(d.name))||find(m.tables,d.name))fail('Name collision: '+d.name,d.ast);root.vars.set(upper(d.name),d.kind==='TABLE'?tab(d.ast,root):ev(d.ast,root))}
- if(job.inspect)return {tables:m.tables}
+ if(job.inspect)return {tables:m.tables,failed:m.tables.flatMap(t=>t.cols.filter(x=>x.failed).map(x=>x.failed))}
  enabled=true
  const extra=()=>m.tables.flatMap(t=>t.cols.filter(c=>String(c.id).startsWith('query:')).map(c=>({table:t.id,name:`${t.name}[${c.name}]`,values:c.values})))
  if(q.sets){const results=q.sets.map(({ast,order,start,scalar})=>{
   const first=trace.length,value=ev(ast,root);if(!scalar&&!Array.isArray(value))fail('EVALUATE requires a table',ast);let rows=Array.isArray(value)?value:[{'@Value':value}]
   if(order.length){const compare=(x,y)=>{for(let i=0;i<y.length;i++){const delta=cmp(x[i],y[i],order[i].x)*order[i].dir;if(delta)return delta}return 0},at=start.map(x=>val(x,root));rows=rows.map(r=>({r,k:order.map(o=>val(o.x,row(root,r)))})).sort((x,y)=>compare(x.k,y.k)).filter(x=>compare(x.k,at)>=0).map(x=>x.r)}
+  for(const id in rows[0]||{})for(const x of cols.get(id)?.t.cols||[])if(x.failed)fail(x.failed,ast)
   return {rows:rows.map(format),first,end:trace.length}
  });return {results,trace,contexts,profile,extra:extra()}}
  let base=root;for(const [id,v] of job.filters||[])if(id)base=set(base,id,[v],true)
- function groups(ids,c=base){if(!ids.length)return [[]];const [id,...tail]=ids,x=cols.get(id);if(!x)fail('Select valid matrix fields');const values=distinct(columnRows(find(x.t.cols,x.name),c)).sort((a,b)=>cmp(a,b));if(values.length>200)fail('Axis exceeds 200 members');return values.flatMap(v=>[...(tail.length?groups(tail,set(c,id,[v],true)).map(g=>[v,...g]):[]),[v]])}
+ function groups(ids,c=base){if(!ids.length)return [[]];const [id,...tail]=ids,x=cols.get(id);if(!x)fail('Select valid matrix fields');if(x.t.n==null)fail(x.t.name+': data not bound');const values=distinct(columnRows(find(x.t.cols,x.name),c)).sort((a,b)=>cmp(a,b));if(values.length>200)fail('Axis exceeds 200 members');return values.flatMap(v=>[...(tail.length?groups(tail,set(c,id,[v],true)).map(g=>[v,...g]):[]),[v]])}
  const rows=groups(job.rows),columns=groups(job.columns);if(job.rows.length)rows.push([]);if(job.columns.length)columns.push([]);if(rows.length*columns.length>1000)fail('Matrix exceeds 1000 cells')
  const ast={k:'ref',name:job.measure,src:'Matrix',span:[0,job.measure.length+2]}
  const cells=rows.map(r=>columns.map(g=>{let c=base;r.forEach((v,i)=>c=set(c,job.rows[i],[v],true));g.forEach((v,i)=>c=set(c,job.columns[i],[v],true));const first=trace.length,value=val(ast,c);return {first,end:trace.length,value,context:context(c)}}))

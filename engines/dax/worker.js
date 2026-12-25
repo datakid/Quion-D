@@ -14,7 +14,7 @@ self.onmessage=({data})=>{
    const {issues}=schema(m),lint={}
    for(const x of m.measures)try{parse(x.expr,false,x.name)}catch(e){lint[x.id]=e.message+' @ '+e.span}
    result={model:m,issues,functions,lint,graph:references(m)}
-   if(!issues.some(x=>!x.warning)&&m.tables.some(t=>t.cols.some(c=>c.expr))){try{result.preview=run(m,{inspect:true}).tables}catch(e){issues.push({message:e.message+' @ '+e.span})}}
+   if(!issues.some(x=>!x.warning)&&m.tables.some(t=>t.cols.some(c=>c.expr))){try{const seen=run(m,{inspect:true});result.preview=seen.tables;issues.push(...seen.failed.map(message=>({message,warning:true})))}catch(e){issues.push({message:e.message+' @ '+e.span})}}
   }else result=run(m,p.job)
   postMessage({...reply,type:'done',result:{...result,ms:performance.now()-start}})
  }catch(e){postMessage({...reply,type:'error',error:{message:e.message,span:e.span,source:e.source}})}
