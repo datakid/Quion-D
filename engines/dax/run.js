@@ -1,3 +1,4 @@
+import {changes} from './delta.js'
 import {schema,find,key,upper,fail,infer} from './model.js'
 import {parse} from './parser.js'
 import {simple,op,num,bool,scalar,cmp} from './scalars.js'
@@ -15,27 +16,39 @@ export function run(model,job){
  const label=id=>{const c=cols.get(id);return c?`${c.t.name}[${c.name}]`:id.slice(1)}
  const format=r=>Object.fromEntries(Object.entries(r).map(([id,v])=>[label(id),v]))
  const root={rows:[],filters:new Map,active:edges.filter(x=>x.active),vars:new Map,stack:[]}
- const data=new Map,definitions=new Map,computing=new Set
- for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);for(const c of t.cols)if(!c.expr)c.values.forEach((v,i)=>rows[i][c.id]=v)}
+ const data=new Map,definitions=new Map,computing=new Set,origin=new WeakMap
+ for(const t of m.tables){const rows=Array.from({length:t.n},()=>({}));data.set(t,rows);rows.forEach((r,i)=>origin.set(r,[t.id,i]));for(const c of t.cols)if(!c.expr)c.values.forEach((v,i)=>rows[i][c.id]=v)}
  function expand(t,c,out=new Set){out.add(t);for(const e of c.active)if(e.a.t===t)expand(e.b.t,c,out);return out}
  function related(r,c){const obj={...r};for(const e of c.active)if(Object.hasOwn(r,e.a.id)){
   const i=e.map.get(key(r[e.a.id])),v=data.get(e.b.t)[i]||Object.fromEntries(e.b.t.cols.map(x=>[x.id,null]));Object.assign(obj,related(v,c))
  }return obj}
  const cache=new WeakMap,profile={scans:0,inputRows:0,cacheHits:0,previewRows:0}
+ const indexes=new WeakMap,keysets=new WeakMap
+ const memo=(map,outer,inner,make)=>{let held=map.get(outer);if(!held)map.set(outer,held=new Map);let value=held.get(inner);if(!value)held.set(inner,value=make());return value}
+ function index(t,column){return memo(indexes,t,column,()=>{const out=new Map;data.get(t).forEach((r,i)=>{const k=key(r[column]),bucket=out.get(k);if(bucket)bucket.push(i);else out.set(k,[i])});return out})}
+ function narrow(t,tests){const all=data.get(t);let best,size=all.length/4
+  for(const {column,values} of tests){if(cols.get(column).expr)continue;const buckets=[],held=index(t,column);let n=0;for(const v of values){const bucket=held.get(v);if(bucket){n+=bucket.length;buckets.push(bucket)}if(n>=size)break}if(n<size){size=n;best=buckets}}
+  if(!best)return all;return (best.length===1?best[0]:best.flat().sort((a,b)=>a-b)).map(i=>all[i])
+ }
  function visible(t,c,unknown=false){
   let mem=cache.get(c.filters);if(!mem)cache.set(c.filters,mem=new Map)
   const id=JSON.stringify([t.id,c.active.map(x=>x.id),unknown]);if(mem.has(id)){profile.cacheHits++;return mem.get(id)}
-  profile.scans++;profile.inputRows+=t.n
-  let rows=data.get(t);if(unknown&&c.active.some(e=>e.b.t===t&&e.missing.length))rows=[...rows,Object.fromEntries(t.cols.map(x=>[x.id,null]))]
-  for(const [id,values] of c.filters)if(cols.get(id)?.t===t)rows=rows.filter(r=>values.has(key(r[id])))
-  for(const e of c.active)if(e.a.t===t){const keys=new Set(visible(e.b.t,c,true).map(r=>key(r[e.b.id])));rows=rows.filter(r=>{const v=key(r[e.a.id]);return keys.has(e.map.has(v)?v:null)})}
+  const direct=[...c.filters].filter(([id])=>cols.get(id)?.t===t).map(([column,values])=>({column,values}))
+  const links=c.active.filter(e=>e.a.t===t).map(e=>{const found=visible(e.b.t,c,true);return {edge:e,column:e.a.id,values:memo(keysets,found,e.b.id,()=>new Set(found.map(r=>key(r[e.b.id]))))}})
+  let rows=narrow(t,[...direct,...links.filter(x=>!x.values.has(null))])
+  profile.scans++;profile.inputRows+=rows.length
+  if(unknown&&c.active.some(e=>e.b.t===t&&e.missing.length))rows=[...rows,Object.fromEntries(t.cols.map(x=>[x.id,null]))]
+  for(const {column,values} of direct)rows=rows.filter(r=>values.has(key(r[column])))
+  for(const {edge,column,values} of links)rows=rows.filter(r=>{const v=key(r[column]);return values.has(edge.map.has(v)?v:null)})
   mem.set(id,rows);return rows
  }
  function columnRows(x,c,unknown=true){ensure(x);return visible(cols.get(x.id).t,c,unknown).map(r=>r[x.id])}
  let trace=[],contexts=[],contextMap=new WeakMap,parent=null,enabled=false,steps=0,samples=0
  function context(c){if(contextMap.has(c))return contextMap.get(c);const id=contexts.length;contextMap.set(c,id);contexts.push({filters:[...c.filters].map(([id,v])=>[label(id),[...v]]),rows:c.rows.map(format),paths:c.active.map(e=>label(e.b.id)+' → '+label(e.a.id))});return id}
- function log(name,c,n,extra={}){if(!enabled)return null;if(++steps>80000)fail('Trace budget exceeded; narrow selection',n);const a={id:trace.length,parent,name,context:context(c),span:n?.span,source:n?.src,...extra};trace.push(a);return a}
- function snapshot(rows){if((samples+=Math.min(100,rows.length))>180000)fail('Intermediate table budget exceeded');profile.previewRows=samples;return {count:rows.length,preview:rows.slice(0,100).map(format)}}
+ function log(name,c,n,extra={}){if(!enabled)return null;if(++steps>80000)fail('Trace budget exceeded; narrow selection',n);const a={id:trace.length,parent,name,context:context(c),span:n?.span,source:n?.src,...extra};if(a.output!=null)a.delta=changes(contexts[a.context],contexts[a.output]);trace.push(a);return a}
+ const located=new WeakMap;let indexed=0
+ function locate(rows){if(located.has(rows))return located.get(rows);const first=origin.get(rows[0]);if(!first||indexed+rows.length>2000000)return {};const at=new Uint32Array(rows.length);for(let i=0;i<rows.length;i++){const o=origin.get(rows[i]);if(o?.[0]!==first[0])return {};at[i]=o[1]}indexed+=rows.length;const out={table:first[0],at};located.set(rows,out);return out}
+ function snapshot(rows){const size=Math.min(100,rows.length),kept=samples+size<=180000;if(kept)samples+=size;profile.previewRows=samples;return {count:rows.length,preview:kept?rows.slice(0,100).map(format):[],...locate(rows)}}
  function transition(c,n){if(!c.rows.length)return c
   let out={...c,rows:[]};for(const r of c.rows)for(const [id,v] of Object.entries(related(r,c))){if(!cols.has(id))fail('Transition without lineage: '+label(id),n);out=set(out,id,[v])}
   log('Context transition',c,n,{output:context(out)});return out
@@ -58,7 +71,7 @@ export function run(model,job){
    if(a.k==='call'&&['ALL','REMOVEFILTERS','USERELATIONSHIP'].includes(a.name)){mods.push(a);continue}
    const keep=a.k==='call'&&a.name==='KEEPFILTERS';if(keep)a=a.args[0]
    if(a.k==='op'&&['=','==','<>','<','>','<=','>='].includes(a.op)){
-    const x=col(a.x),rhs=val(a.y,c),values=distinct(columnRows(x,remove(c,[a.x],a))).filter(v=>op(a,v,rhs));pred.push({x,values,keep,a})
+    const x=col(a.x),rhs=val(a.y,c),values=distinct(columnRows(x,{...c,filters:root.filters})).filter(v=>op(a,v,rhs));pred.push({x,values,keep,a})
    }else if(a.k==='call'&&['VALUES','DISTINCT'].includes(a.name)){const x=col(a.args[0]);pred.push({x,values:tab(a,c).map(r=>r[x.id]),keep,a})}
    else fail('Unsupported CALCULATE filter: '+(a.name||a.op||a.k),a)
   }
@@ -71,7 +84,7 @@ export function run(model,job){
  }
  function evaluate(n,c){const f=n.name,A=n.args||[],[a,b,d]=A,V=x=>val(x,c)
   switch(n.k){case 'lit':return n.value
-   case 'op':return op(n,V(n.x),V(n.y));case 'unary':return (n.op==='-'?-1:1)*num(V(n.x),n)
+   case 'op':return op(n,V(n.x),V(n.y));case 'unary':{const v=V(n.x);return v===null?null:(n.op==='-'?-1:1)*num(v,n)}
    case 'let':{const vars=new Map(c.vars),local=new Set;for(const [name,v] of n.defs){if(local.has(upper(name)))fail('Duplicate VAR '+name,n);local.add(upper(name));vars.set(upper(name),ev(v,{...c,vars}))}return ev(n.body,{...c,vars})}
    case 'name':if(c.vars.has(upper(f)))return c.vars.get(upper(f));return visible(table(f,n),c)
    case 'ref':{
@@ -122,7 +135,10 @@ export function run(model,job){
     const mean=clean.reduce((a,b)=>a+b,0)/clean.length,variance=clean.reduce((sum,x)=>sum+(x-mean)**2,0)/(clean.length-Number(fn.endsWith('S')))
     return fn.startsWith('VAR')?variance:Math.sqrt(variance)
    }
-   if(fn==='PRODUCT')return clean.reduce((a,b)=>a*b,1);return clean.reduce((a,b)=>a+b,0)/(fn==='AVERAGE'?clean.length:1)
+   if(fn==='PRODUCT')return clean.reduce((a,b)=>a*b,1)
+   const source=f.endsWith('X')?b:a,fixed=source?.k==='ref'&&source.table&&find(find(m.tables,source.table)?.cols||[],source.name)?.type==='decimal'
+   const total=clean.reduce((a,b)=>a+(fixed?Math.round(b*1e4):b),0);if(fixed&&!Number.isSafeInteger(total))fail('Fixed decimal total is too large: '+f,n)
+   return total/(fixed?1e4:1)/(fn==='AVERAGE'?clean.length:1)
   }
   if(f==='TOPN'){const count=V(a),dir=A[3]?.k==='name'?({ASC:1,DESC:-1})[upper(A[3].name)]:A[3]?[ -1,1 ][Number(V(A[3]))]:-1;if(!dir||!Number.isInteger(count))fail('Unsupported TOPN order/count',n);if(count<=0)return [];const list=tab(b,c).map(r=>({r,v:val(d,row(c,r))})).sort((x,y)=>dir*cmp(x.v,y.v,n));return list.filter((x,i)=>i<count||!cmp(x.v,list[count-1].v,n)).map(x=>x.r)}
   if(f==='GENERATESERIES'){if(!b)fail('GENERATESERIES requires end',n);const start=V(a),end=V(b),step=d?V(d):1;if(![start,end,step].every(Number.isSafeInteger)||step<=0||(end-start)/step>50000)fail('Unsupported series',n);return Array.from({length:Math.max(0,Math.floor((end-start)/step)+1)},(_,i)=>({'@Value':start+i*step}))}
@@ -166,15 +182,16 @@ export function run(model,job){
  for(const d of q.defs)if(['VAR','TABLE'].includes(d.kind)){if(root.vars.has(upper(d.name))||find(m.tables,d.name))fail('Name collision: '+d.name,d.ast);root.vars.set(upper(d.name),d.kind==='TABLE'?tab(d.ast,root):ev(d.ast,root))}
  if(job.inspect)return {tables:m.tables}
  enabled=true
+ const extra=()=>m.tables.flatMap(t=>t.cols.filter(c=>String(c.id).startsWith('query:')).map(c=>({table:t.id,name:`${t.name}[${c.name}]`,values:c.values})))
  if(q.sets){const results=q.sets.map(({ast,order,start,scalar})=>{
   const first=trace.length,value=ev(ast,root);if(!scalar&&!Array.isArray(value))fail('EVALUATE requires a table',ast);let rows=Array.isArray(value)?value:[{'@Value':value}]
   if(order.length){const compare=(x,y)=>{for(let i=0;i<y.length;i++){const delta=cmp(x[i],y[i],order[i].x)*order[i].dir;if(delta)return delta}return 0},at=start.map(x=>val(x,root));rows=rows.map(r=>({r,k:order.map(o=>val(o.x,row(root,r)))})).sort((x,y)=>compare(x.k,y.k)).filter(x=>compare(x.k,at)>=0).map(x=>x.r)}
   return {rows:rows.map(format),first,end:trace.length}
- });return {results,trace,contexts,profile}}
+ });return {results,trace,contexts,profile,extra:extra()}}
  let base=root;for(const [id,v] of job.filters||[])if(id)base=set(base,id,[v],true)
  function groups(ids,c=base){if(!ids.length)return [[]];const [id,...tail]=ids,x=cols.get(id);if(!x)fail('Select valid matrix fields');const values=distinct(columnRows(find(x.t.cols,x.name),c)).sort((a,b)=>cmp(a,b));if(values.length>200)fail('Axis exceeds 200 members');return values.flatMap(v=>[...(tail.length?groups(tail,set(c,id,[v],true)).map(g=>[v,...g]):[]),[v]])}
  const rows=groups(job.rows),columns=groups(job.columns);if(job.rows.length)rows.push([]);if(job.columns.length)columns.push([]);if(rows.length*columns.length>1000)fail('Matrix exceeds 1000 cells')
  const ast={k:'ref',name:job.measure,src:'Matrix',span:[0,job.measure.length+2]}
  const cells=rows.map(r=>columns.map(g=>{let c=base;r.forEach((v,i)=>c=set(c,job.rows[i],[v],true));g.forEach((v,i)=>c=set(c,job.columns[i],[v],true));const first=trace.length,value=val(ast,c);return {first,end:trace.length,value,context:context(c)}}))
- return {rows,columns,cells,trace,contexts,profile}
+ return {rows,columns,cells,trace,contexts,profile,extra:extra()}
 }

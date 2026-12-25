@@ -1,10 +1,12 @@
 import './apps/d/theme.js'
 import {select} from './apps/d/picker.js'
 import {Runtime} from './vendor/packages/kit-runtime/index.js'
-import {load,empty,sample,starterQuery} from './apps/d/files.js'
+import {render,load,empty,sample,starterQuery} from './apps/d/files.js'
 import {zipFiles} from './vendor/packages/kit-io/index.js'
 import {run} from './engines/dax/run.js'
 import {schema,bind} from './engines/dax/model.js'
+import {verify,compare} from './engines/dax/compare.js'
+import {functions} from './engines/dax/parser.js'
 const out=document.getElementById('log');let count=0,failed=0
 function log(s){out.textContent+=s+'\n';console.log(s)}
 function eq(desc,a,b){count++;if(JSON.stringify(a)!==JSON.stringify(b)){failed++;log(`FAIL ${desc}: ${JSON.stringify(a)} expected ${JSON.stringify(b)}`)}else out.textContent+='OK '+desc+'\n'}
@@ -49,6 +51,102 @@ eq('profile previews',cells.profile.previewRows,cells.trace.reduce((n,t)=>n+(t.p
 eq('duplicate variable',await request({model:m,job:{query:'VAR x = 1 VAR X = 2 RETURN X'}}).then(()=>false,e=>e.message.includes('Duplicate variable')),true)
 const restored=await load([new File([JSON.stringify({version:'quion-d:1',model,query:starterQuery})],'sample.qd')]);eq('snapshot identities and states',restored.model.rels,model.rels);eq('restored query',restored.query,starterQuery)
 const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['code','amount'],['A',5]]),'Items');const xl=new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],'demo.xlsx');eq('workbook worker',(await load([xl],empty())).sheets[0].table.rows,[['A',5]])
+check('CALCULATE(CALCULATE([S],D[k]=2,REMOVEFILTERS(D[name])),D[name]="Red")',6)
+for(const [q,v] of [['ISBLANK(-BLANK())',true],['ISBLANK(BLANK()||BLANK())',true],['ISBLANK(BLANK()&&BLANK())',true],['ISBLANK(OR(BLANK(),BLANK()))',true],['FALSE()||BLANK()',false],['TRUE()&&BLANK()',false]])check(q,v)
+const types=async text=>(await request(await load([new File([text],'G.csv')],empty()),'model').catch(e=>({model:{tables:[{cols:[{type:e.message}]}]}}))).model.tables[0].cols.map(x=>x.type)
+eq('long ids and impossible dates stay text',await types('id,d\n12345678901234567890,2025-02-30'),['text','text'])
+const dec=await load([new File([JSON.stringify({model:{tables:[{name:'T',columns:[{name:'RowNumber-1',type:'rowNumber',dataType:'int64'},{name:'x',dataType:'decimal'}]}]}})],'d.bim')])
+eq('BIM decimal and row number',dec.model.tables[0].cols.map(x=>[x.name,x.type]),[['x','decimal']])
+const source=['table Sales','\tmeasure Net =','\t\t\tVAR x = 1','\t\t\tRETURN x','\t\tformatString: 0','\t\tdataCategory: Uncategorized','','\t/// Second measure','\tmeasure Gross = SUM(Sales[a])','\t\tannotation Note = x','\t\tisHidden','','\tmeasure Shape = VAR y = 2','\t\t\tRETURN y','','\tmeasure Fenced = ```','\t\t\t1 +','\t\t\t    2','\t\t\t```','','\tcolumn a','\t\tdataType: decimal','\t\tisKey','\t\tsortByColumn: a','','\tcolumn b = Sales[a] * 2','\t\tdataType: double','\t\tdataCategory: X','','\tpartition p = m','\t\tmode: import','\t\tsource =','\t\t\t\tlet','\t\t\t\tin 1'].join('\n')
+const deep=(await load([new File([source],'Sales.tmdl')])).model
+eq('TMDL expressions stop at properties',deep.measures.map(x=>x.expr),['VAR x = 1\nRETURN x','SUM(Sales[a])','VAR y = 2\nRETURN y','1 +\n    2'])
+eq('TMDL property after annotation',deep.measures[1].hidden,true)
+eq('TMDL columns',deep.tables[0].cols.map(x=>[x.name,x.type,x.expr??null]),[['a','decimal',null],['b','number','Sales[a] * 2']])
+const pick=(node,col)=>Array.from(node.at||[],i=>col.values[i]),money=model.tables[0].cols.find(x=>x.name==='Revenue')
+const source2=run(model,{measure:'Gross Sales',rows:[],columns:[]}),read=source2.trace.find(n=>n.preview)
+eq('source rows are addressable past the preview',[read.count,read.preview.length,read.at?.length],[240,100,240])
+eq('addressed rows reproduce the value',pick(read,money).reduce((a,b)=>a+b,0),source2.cells[0][0].value)
+eq('preview and addresses agree',read.preview.map(r=>r['Sales[Revenue]']),pick(read,money).slice(0,100))
+const dup=structuredClone(m);dup.tables[1].cols[0].values=[1,1]
+eq('every duplicate lookup row is listed',schema(dup).issues.find(x=>/duplicate ·/.test(x.message))?.at,[0,1])
+eq('unmatched rows are listed',schema(m).issues.find(x=>x.warning)?.at,[3])
+const defined=run(model,{query:'DEFINE COLUMN Sales[Twice]=Sales[Quantity]*2 EVALUATE FILTER(Sales,Sales[Twice]>0)'})
+eq('query columns travel with addressed rows',[defined.extra?.[0]?.name,defined.extra?.[0]?.values.length],['Sales[Twice]',240])
+eq('comparator separates blank, zero and type',compare([{a:0,b:'1'}],[{a:null,b:1}]).length,2)
+eq('comparator tolerance is relative',compare([{a:1000.001}],[{a:1000}],1e-5),[])
+try{verify({version:'quion-d-fixture:1',name:'x',provenance:{kind:'native',source:'y'},model:{tables:[]},cases:[]});eq('native needs its environment',true,false)}catch(e){eq('native needs its environment',e.message.includes('build, compatibility, locale, timeZone'),true)}
+for(const file of await (await fetch('./fixtures/index.json')).json()){const fixture=await (await fetch('./fixtures/'+file)).json();for(const x of verify(fixture))eq(`${fixture.provenance.kind} · ${x.name}`,x.differences,[])}
+const held=run(model,{measure:'Margin %',rows:['cc1'],columns:['dc1']})
+eq('every cell trace is self contained',held.cells.flat().every(x=>held.trace.slice(x.first,x.end).every((n,i)=>n.id===x.first+i&&(i?n.parent>=x.first&&n.parent<n.id:n.parent===null))),true)
+eq('cell traces tile the run',held.cells.flat().every((x,i,all)=>x.first===(i?all[i-1].end:0))&&held.cells.at(-1).at(-1).end===held.trace.length,true)
+const stale=request({model:m,job:{query:'[S]'}}).catch(e=>e.message),edited=structuredClone(m);edited.measures[0].expr='COUNTROWS(F)'
+const fresh=await request({model:edited,job:{query:'[S]'}})
+eq('an edit cancels the running job and only its result arrives',[await stale,fresh.results[0].rows[0].Value],['Cancelled',4])
+const moved=run(model,{query:'EVALUATE ROW("v", CALCULATE(CALCULATE([Net Sales],Customer[Region]="West",USERELATIONSHIP(Sales[Ship Date],\'Date\'[Date])),Customer[Region]="East"))'}).trace.filter(n=>n.delta)
+eq('each step explains its filter change',moved.flatMap(n=>n.delta.map(d=>d.kind+' '+d.target)),['added Customer[Region]','deactivated Date[Date] → Sales[Order Date]','activated Date[Date] → Sales[Ship Date]','replaced Customer[Region]'])
+const iterated=run(model,{query:'EVALUATE ROW("v", SUMX(VALUES(Customer[Region]),[Net Sales]))'}).trace.find(n=>n.name==='Context transition')
+eq('a transition shows the consumed row',iterated.delta.map(d=>d.kind).sort(),['added','consumed'])
+const rich=['table Date','\tcolumn Year','\t\tdataType: int64','\t\tlineageTag: a','','\thierarchy Calendar','\t\tlevel Year','\t\t\tcolumn: Year','','\tmeasure N =','\t\t\tCOUNTROWS(\'Date\')','\t\tlineageTag: b','\t\tkpi','\t\t\ttargetExpression = 1','','role Reader','\tmodelPermission: read'].join('\n')
+const held3=(await load([new File(['database x\n\tcompatibilityLevel: 1567'],'database.tmdl'),new File([rich],'Date.tmdl')],empty())).model
+eq('TMDL compatibility',held3.compatibility,1567)
+eq('TMDL hierarchy is preserved',held3.tables[0].hierarchies,[{name:'Calendar',levels:['Year']}])
+eq('TMDL skipped objects are named with their line',held3.inventory.skipped.map(x=>x.kind+' '+x.where),['kpi Date.tmdl:13','role Date.tmdl:16'])
+eq('TMDL unread properties are counted',held3.inventory.properties.lineageTag,2)
+eq('TMDL source locations',held3.measures[0].source,'Date.tmdl:10')
+const reported=(await load([new File([JSON.stringify({model:{roles:[{name:'R'}],tables:[{name:'T',lineageTag:'z',calculationGroup:{},columns:[{name:'y',dataType:'int64'}],hierarchies:[{name:'H',levels:[{ordinal:1,column:'b'},{ordinal:0,column:'a'}]}],measures:[{name:'M',expression:'1'}]}]}})],'m.bim')],empty())).model
+eq('BIM loss report',[reported.inventory.skipped.map(x=>x.kind),reported.inventory.properties,reported.tables[0].hierarchies[0].levels,reported.measures[0].source],[['role','calculationGroup'],{lineageTag:1},['a','b'],'model/tables/T/measures/M'])
+eq('calculation groups are flagged',schema(reported).issues.some(x=>/Calculation group/.test(x.message)&&x.warning),true)
+const awkward=structuredClone(model);awkward.measures=[{id:'z',table:'Sales',name:"It's ] odd",expr:'\n  VAR a = 1\n  RETURN\n\n      a'}]
+const again=(await load([new File([render(awkward,'','tmdl')],'x.tmdl')],empty())).model
+eq('TMDL export reparses to the same expression',[again.measures[0].name,again.measures[0].expr],["It's ] odd",'VAR a = 1\nRETURN\n\n    a'])
+awkward.measures[0].expr='1\n```\n2'
+try{render(awkward,'','tmdl');eq('lossy TMDL export is refused',true,false)}catch(e){eq('lossy TMDL export is refused',/refused/.test(e.message),true)}
+for(const [name,query,part] of [['time intelligence','EVALUATE ROW("v",TOTALYTD([S],D[k]))','TOTALYTD'],['unsupported modifier','EVALUATE ROW("v",CALCULATE([S],CROSSFILTER(F[k],D[k],BOTH)))','CROSSFILTER'],['wrong argument count','EVALUATE ROW("v",DIVIDE(1))','DIVIDE'],['duplicate definition','DEFINE MEASURE F[A]=1 MEASURE F[A]=2 EVALUATE ROW("v",[A])','A'],['unknown column','EVALUATE ROW("v",SUM(F[nope]))','nope'],['mixed comparison','EVALUATE ROW("v","a">1)','>']]){
+ let failed;try{run(m,{query})}catch(e){failed=e}
+ eq('refusal points at its source · '+name,[!!failed,!!failed?.span,failed?.span?query.slice(...failed.span).includes(part):false],[true,true,true])
+}
+const people=bind('C',{columns:['id','region'],rows:Array.from({length:1000},(_,i)=>[i,'ABCDE'[i%5]])},'wc'),facts=Array.from({length:50000},(_,i)=>[i%1001,i%97])
+const wide={name:'w',tables:[bind('S',{columns:['id','v'],rows:facts},'ws'),people],rels:[{id:'wr',from:'wsc0',to:'wcc0',active:true}],measures:[{id:'wt',table:'S',name:'Total',expr:'SUM(S[v])'},{id:'wa',table:'S',name:'Average',expr:'AVERAGEX(VALUES(C[id]),[Total])'}]}
+const per=new Map;for(const [k,v] of facts)per.set(k,(per.get(k)||0)+v)
+const expected=[0,1,2,3,4].map(r=>Array.from({length:200},(_,i)=>per.get(i*5+r)).reduce((a,b)=>a+b,0)/200)
+let scaled;try{scaled=run(wide,{measure:'Average',rows:['wcc1'],columns:[]})}catch(e){scaled={error:e.message}}
+eq('a measure iterated over 50,000 facts completes exactly',[scaled.error??null,scaled.cells?.slice(1,6).map(x=>x[0].value)],[null,expected])
+const dotted=['table Sales',"\tcolumn 'Unit.Id'",'\t\tdataType: int64','',"table 'My.Dim'","\tcolumn 'Unit.Id'",'\t\tdataType: int64','','relationship r',"\tfromColumn: Sales.'Unit.Id'","\ttoColumn: 'My.Dim'.'Unit.Id'"].join('\n')
+const linked=(await load([new File([dotted],'m.tmdl')],empty())).model
+eq('quoted names with dots keep their relationship',[linked.rels[0].from,linked.rels[0].to],linked.tables.map(t=>t.cols[0].id))
+const odd=['1','"a"','BLANK()','F','F[v]','D[name]','[S]'],shapes=[[],...odd.map(a=>[a]),...odd.flatMap(a=>odd.map(b=>[a,b]))],unclean=[]
+for(const name of Array.isArray(functions)?functions:Object.keys(functions))for(const given of shapes){const query=`EVALUATE ROW("v", ${name}(${given}))`;try{run(m,{query})}catch(e){if(e instanceof TypeError||e instanceof RangeError||!e.span)unclean.push(query+' · '+e.message)}}
+eq('every recognized name answers or refuses with a location',unclean.slice(0,5),[])
+const cents=(type,text)=>{const t=bind('P',{columns:['v'],rows:text.map(v=>[v]),types:[type]},'p'+type);return run({name:'p',tables:[t],rels:[],measures:[]},{query:'EVALUATE ROW("s",SUM(P[v]),"x",SUMX(P,P[v]),"a",AVERAGE(P[v]))'}).results[0].rows[0]}
+eq('binary numbers drift',cents('number',['0.1','0.2']).s===0.3,false)
+eq('fixed decimals add exactly',cents('decimal',['0.1','0.2']),{s:0.3,x:0.3,a:0.15})
+eq('float noise still binds',cents('decimal',['19.990000000000002','0']).s,19.99)
+for(const bad of ['0.00001','1e12']){let message='';try{cents('decimal',[bad])}catch(e){message=e.message}eq('fixed decimal refuses '+bad,/fixed decimal/.test(message),true)}
+const dated=XLSX.utils.book_new(),grid2=XLSX.utils.aoa_to_sheet([['day','stamp'],[45658,45658.5625],[45838,45838.0000578704]]);for(const cell of ['A2','A3','B2','B3'])grid2[cell].z='yyyy-mm-dd hh:mm:ss';XLSX.utils.book_append_sheet(dated,grid2,'Dates')
+const moments=(await load([new File([XLSX.write(dated,{type:'array',bookType:'xlsx'})],'dates.xlsx')],empty())).sheets[0].table
+eq('XLSX dates keep their wall clock in any time zone',moments.rows,[['2025-01-01','2025-01-01T13:30:00'],['2025-06-30','2025-06-30T00:00:05']])
+const local=(type,text)=>{try{return bind('R',{columns:['v'],rows:text.map(v=>[v]),types:[type]},'r').cols[0].values}catch(e){return e.message.split(' as ')[0]}}
+eq('day first dates are explicit',local('date|dmy',['31/12/2025','1.2.2025','2025-03-04']),['2025-12-31','2025-02-01','2025-03-04'])
+eq('month first dates are explicit',local('date|mdy',['12/31/2025']),['2025-12-31'])
+eq('impossible day is refused',local('date|dmy',['31/02/2025']),'Cannot bind 31/02/2025')
+eq('comma decimals',local('number|comma',['1.234,5','-7',8.25]),[1234.5,-7,8.25])
+eq('ambiguous dot is refused under comma decimals',local('number|comma',['1.5']),'Cannot bind 1.5')
+eq('times are inferred, not dropped',bind('R',{columns:['v'],rows:[['2025-01-01 13:30'],['2025-01-02T00:00:00']]},'r').cols[0].values,['2025-01-01T13:30:00','2025-01-02'])
+eq('a time cannot bind as a date',local('date',['2025-01-01T13:30:00']),'Cannot bind 2025-01-01T13:30:00')
+const clock=bind('E',{columns:['at'],rows:[['2025-01-01 00:00'],['2025-01-01 13:30']]},'e'),days=bind('Day',{columns:['d'],rows:[['2025-01-01']]},'dd')
+const timed=run({name:'t',tables:[clock,days],rels:[{id:'tr',from:'ec0',to:'ddc0',active:true}],measures:[]},{query:'EVALUATE ROW("n",CALCULATE(COUNTROWS(E),Day[d]=DATE(2025,1,1)),"y",MAXX(E,YEAR(E[at])),"after",COUNTROWS(FILTER(E,E[at]>DATE(2025,1,1))))'}).results[0].rows[0]
+eq('only exact midnight joins a date key',timed,{n:1,y:2025,after:1})
+const sent=await load([new File(['when;amount'.replace(';',',')+'\n31/12/2025,"1.234,5"'],'Local.csv')],empty());sent.sheets[0].table.types=['date|dmy','number|comma']
+const got=(await request(sent,'model')).model;const [when,amount]=got.tables[0].cols
+eq('chosen formats survive the worker',[when.type,when.parse,when.values,amount.values,when.raw],['date','dmy',['2025-12-31'],[1234.5],['31/12/2025']])
+const rebound=(await request({model:got,column:when.id,type:'datetime'},'model')).model.tables[0].cols[0]
+eq('rebinding keeps the chosen format',[rebound.type,rebound.values],['datetime',['2025-12-31']])
+const read1=async(cells,date1904)=>{const sheet=XLSX.utils.aoa_to_sheet([['at'],...cells.map(([v])=>[v])]);cells.forEach(([,z],i)=>sheet['A'+(i+2)].z=z);const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,'D');if(date1904)book.Workbook={WBProps:{date1904:true}};return (await load([new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],'d.xlsx')],empty())).sheets[0].table.rows.map(r=>r[0])}
+const clockFormat='yyyy-mm-dd hh:mm'
+eq('hours around daylight saving changes survive',await read1([[40629.0416666667,clockFormat],[41775,clockFormat],[41775.0416666667,clockFormat]]),['2011-03-27T01:00:00','2014-05-16','2014-05-16T01:00:00'])
+eq('time-only cells sit on the DAX zero date',await read1([[0.5625,'hh:mm']]),['1899-12-30T13:30:00'])
+eq('1904 workbooks keep their dates',await read1([[1,'yyyy-mm-dd']],true),['1904-01-02'])
+eq('elapsed durations and plain numbers stay numbers',await read1([[1.5,'[h]:mm'],[45658,'0.00']]),[1.5,45658])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

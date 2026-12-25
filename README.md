@@ -11,7 +11,17 @@ Serve the repository root over localhost or HTTPS with a static server that serv
 - Matrix starts with Retail Sales. Select a cell, including a total, to see its filter context, trace and source previews. Arrow keys navigate. Select a trace step for inputs and output. Run profile covers the entire job.
 - Edit a measure or open Query and use Ctrl/⌘ + Enter. Query-local definitions don't replace model measures. Use Model to check relationships and Explorer to inspect column bindings.
 - Import local CSV/TSV or XLSX data, `.dax` queries, `.qd` snapshots or a supported subset of BIM, TMDL and PBIT metadata. Review provides search, reference links, lint and formatting preview. Measure exports are lossy, not deployable model backups.
+- Source rows and trace tables page through every row a step read, up to 2,000,000 row references per job. Validation opens unmatched and duplicate key rows in full.
+- Binding previews samples and types first, and asks which header fills each missing column.
+- Date and date-time values load as ISO text; XLSX dates are read from their serial numbers, so no time zone is involved; time-only cells use 1899-12-30 and elapsed durations stay numbers. Day/month/year, month/day/year and comma decimals load only when chosen while binding. Time zone offsets stay text.
+- Fixed decimal columns keep four places, up to 900 billion per value, and add exactly in SUM, SUMX and AVERAGE of a column. Other arithmetic is binary.
+- Transition and filter steps list what changed in the filter context.
+- Review shows TMDL, BIM and PBIT inventory: hierarchies, source locations, skipped objects and unread properties. TMDL export is refused if its measures would not reparse.
 - System follows OS appearance. Ink and Paper override it. Only the appearance preference is written to `localStorage` (`quion.d.theme`). Models, queries and traces live in memory. Export `.qd` before closing: version `quion-d:1` stores model, raw data, imported originals when present and query, not UI state or traces. Treat exports as sensitive. The import limit is 8 MiB, including snapshots; a large export may exceed it.
+
+## Checks
+
+`node tests/static.mjs` rejects code comments and boundary breaks. CI runs `tests/browser.mjs` in Chromium, Firefox and WebKit: the `tests.html` suite, then every tab at desktop and phone width and in the dark theme, with an axe accessibility audit. To run it locally, install `playwright` and `axe-core` in any folder and use `PW_DIR=that-folder node tests/browser.mjs chromium`. Reference cases live in [fixtures](fixtures/README.md).
 
 ## Source map
 

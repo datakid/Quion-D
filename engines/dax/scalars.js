@@ -8,6 +8,7 @@ export function op(n,a,b){const s=n.op
  if(s==='==')return key(a)===key(b)
  if(['=','<>','>','<','>=','<='].includes(s)){const d=cmp(a,b,n);return {'=':!d,'<>':!!d,'>':d>0,'<':d<0,'>=':d>=0,'<=':d<=0}[s]}
  if(s==='&')return str(a)+str(b)
+ if((s==='&&'||s==='||')&&a===null&&b===null)return null
  if(s==='&&'||s==='||')return s==='&&'?bool(a,n)&&bool(b,n):bool(a,n)||bool(b,n)
  if(a===null&&b===null||s==='*'&&(a===null||b===null)||s==='/'&&a===null)return null
  const x=num(a,n),y=num(b,n);return ({'+':()=>x+y,'-':()=>x-y,'*':()=>x*y,'/':()=>x/y,'^':()=>x**y})[s]()
@@ -35,7 +36,7 @@ export function simple(n,v){const [a,b,c,d]=v,f=n.name,x=()=>num(a,n),y=()=>num(
  case 'LEFT':case 'RIGHT':case 'MID':case 'REPT':{let count=b===undefined?1:y();if(!Number.isInteger(count)||count<0||count>32767)fail('Unsupported length',n);if(f==='REPT'){if(count*s.length>32767)fail('Text too long',n);return s.repeat(count)}if(f==='MID'){if(count<1||!Number.isInteger(c)||c<0)fail('Invalid MID',n);return s.slice(count-1,count-1+c)}return f==='LEFT'?s.slice(0,count):s.slice(Math.max(0,s.length-count))}
  case 'SUBSTITUTE':{if(!str(b)||d!==undefined&&(!Number.isInteger(d)||d<1))fail('Invalid SUBSTITUTE',n);let i=0;return s.replaceAll(str(b),m=>d===undefined||++i===d?str(c):m)}
  case 'DATE':{if(!v.every(Number.isInteger)||a<1900||a>9999||b<1||b>12||c<1||c>31)fail('Unsupported DATE range',n);return new Date(Date.UTC(a,b-1,c)).toISOString().slice(0,10)}
- case 'YEAR':case 'MONTH':case 'DAY':if(!/^\d{4}-\d\d-\d\d$/.test(s)||!Number.isFinite(Date.parse(s)))fail('Expected ISO date',n);return +s.split('-')[['YEAR','MONTH','DAY'].indexOf(f)]
+ case 'YEAR':case 'MONTH':case 'DAY':if(!/^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d)?$/.test(s)||!Number.isFinite(Date.parse(s)))fail('Expected ISO date',n);return +s.slice(0,10).split('-')[['YEAR','MONTH','DAY'].indexOf(f)]
  case 'DIVIDE':return y()===0?c??null:a===null?null:x()/y()
  case 'POWER':return x()**y();case 'MOD':return x()-y()*Math.floor(x()/y());case 'LOG':return Math.log(x())/Math.log(b===undefined?10:y());case 'INT':return Math.floor(x());case 'LN':return Math.log(x());case 'DEGREES':return x()*180/Math.PI;case 'RADIANS':return x()*Math.PI/180
  case 'TRUNC':case 'ROUND':case 'ROUNDUP':case 'ROUNDDOWN':{const digits=b===undefined?0:y();if(!Number.isInteger(digits)||Math.abs(digits)>14)fail('Unsupported precision',n);const p=10**digits;return Math.sign(x())*(f==='ROUND'?Math.round:f==='ROUNDUP'?Math.ceil:Math.floor)(Math.abs(x())*p)/p}
