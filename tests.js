@@ -233,6 +233,19 @@ eq('time parts',[tf('HOUR(TIME(13,30,5))'),tf('MINUTE(TIME(13,30,5))'),tf('SECON
 eq('WEEKDAY types',[1,2,3].map(x=>tf('WEEKDAY(DATE(2026,12,27),'+x+')')),[1,7,6])
 eq('month arithmetic clamps to the month end',[tf('EOMONTH(DATE(2024,1,15),1)'),tf('EDATE(DATE(2024,1,31),1)'),tf('EDATE(DATE(2024,3,31),-1)')],['2024-02-29','2024-02-29','2024-02-29'])
 eq('VALUE and ISERROR',[tf('VALUE("12.5")'),tf('VALUE("1,234")'),tf('ISERROR(VALUE("abc"))'),tf('ISERROR(1)')],[12.5,'VALUE supports plain numbers only',true,false])
+let rs=99;const rnd=n=>(rs=(rs*48271)%2147483647)%n,disagree=[]
+for(let trial=0;trial<60;trial++){
+ const items=1+rnd(6),count=1+rnd(30),sales=bind('Sales',{columns:['pid','rep','v'],rows:Array.from({length:count},()=>[rnd(8)?1+rnd(items):99,'abc'[rnd(3)],rnd(9)?rnd(50):null])},'rs'),item=bind('Item',{columns:['id','group'],rows:Array.from({length:items},(_,i)=>[i+1,['x','y'][rnd(2)]])},'ri')
+ const model={name:'r',tables:[sales,item],rels:[{id:'rr',from:'rsc0',to:'ric0',active:true}],measures:[{id:'rm',table:'Sales',name:'Total',expr:'SUM(Sales[v])'}]},cut=rnd(50),rep='abc'[rnd(3)],group=['x','y'][rnd(2)],where=`Sales[v]>${cut}`,keep=`FILTER(Sales,${where})`
+ const pairs=[[`CALCULATE([Total],${keep})`,`SUMX(${keep},Sales[v])`],
+  [`CALCULATE(CALCULATE([Total],${keep}),Item[group]="${group}")`,`SUMX(FILTER(Sales,${where}&&RELATED(Item[group])="${group}"),Sales[v])`],
+  [`CALCULATE([Total],${keep},Sales[rep]="${rep}")`,`SUMX(FILTER(Sales,${where}&&Sales[rep]="${rep}"),Sales[v])`],
+  [`CALCULATE(COUNTROWS(Item),${keep})`,`COUNTROWS(FILTER(Item,COUNTROWS(FILTER(RELATEDTABLE(Sales),${where}))>0))`],
+  [`CALCULATE(SUMX(VALUES(Item[group]),[Total]),${keep})`,`SUMX(${keep},Sales[v])`],
+  [`CALCULATE([Total],Sales[rep]="${rep}"||Sales[rep]="c")`,`CALCULATE([Total],FILTER(ALL(Sales[rep]),Sales[rep] IN {"${rep}","c"}))`]]
+ for(const [left,right] of pairs){const value=q=>{try{return run(model,{query:`EVALUATE ROW("v",${q})`}).results[0].rows[0].v??0}catch(e){return e.message}};const a=value(left),b=value(right);if(a!==b)disagree.push(`${trial} ${left} = ${a} but ${b}`)}
+}
+eq('table and column filters agree with row by row forms',disagree.slice(0,3),[])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
