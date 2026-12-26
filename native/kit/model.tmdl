@@ -1,0 +1,211 @@
+createOrReplace
+
+	table Product
+		column ProductID
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [ProductID]
+
+		column Name
+			dataType: string
+			summarizeBy: none
+			sourceColumn: [Name]
+
+		column Category
+			dataType: string
+			summarizeBy: none
+			sourceColumn: [Category]
+
+		column Size
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [Size]
+
+		partition Product = calculated
+			mode: import
+			source =
+					DATATABLE(
+					    "ProductID", INTEGER,
+					    "Name", STRING,
+					    "Category", STRING,
+					    "Size", INTEGER,
+					    {
+					        {1, "Pen", "Office", 1},
+					        {2, "Desk", "Home", 5},
+					        {3, "Lamp", "Home", 3},
+					        {4, "Mug", "Home", 2}
+					    }
+					)
+
+	table ProductStock
+		column ProductID
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [ProductID]
+
+		column Stock
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [Stock]
+
+		partition ProductStock = calculated
+			mode: import
+			source =
+					DATATABLE(
+					    "ProductID", INTEGER,
+					    "Stock", INTEGER,
+					    {
+					        {1, 5},
+					        {2, 20},
+					        {3, 8},
+					        {4, 30}
+					    }
+					)
+
+	table Customer
+		column CustomerID
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [CustomerID]
+
+		column Name
+			dataType: string
+			summarizeBy: none
+			sourceColumn: [Name]
+
+		column Region
+			dataType: string
+			summarizeBy: none
+			sourceColumn: [Region]
+
+		partition Customer = calculated
+			mode: import
+			source =
+					DATATABLE(
+					    "CustomerID", INTEGER,
+					    "Name", STRING,
+					    "Region", STRING,
+					    {
+					        {1, "Ann", "North"},
+					        {2, "Bob", "South"},
+					        {3, "Cyd", "North"}
+					    }
+					)
+
+	table Days
+		column Date
+			dataType: dateTime
+			summarizeBy: none
+			sourceColumn: [Date]
+
+		partition Days = calculated
+			mode: import
+			source =
+					DATATABLE(
+					    "Date", DATETIME,
+					    {
+					        {"2025-01-01"},
+					        {"2025-01-02"},
+					        {"2025-01-03"},
+					        {"2025-01-04"}
+					    }
+					)
+
+	table Sales
+		column OrderID
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [OrderID]
+
+		column ProductID
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [ProductID]
+
+		column CustomerID
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [CustomerID]
+
+		column OrderDate
+			dataType: dateTime
+			summarizeBy: none
+			sourceColumn: [OrderDate]
+
+		column ShipDate
+			dataType: dateTime
+			summarizeBy: none
+			sourceColumn: [ShipDate]
+
+		column Qty
+			dataType: int64
+			summarizeBy: none
+			sourceColumn: [Qty]
+
+		column Price
+			dataType: decimal
+			summarizeBy: none
+			sourceColumn: [Price]
+
+		column Score
+			dataType: double
+			summarizeBy: none
+			sourceColumn: [Score]
+
+		column Note
+			dataType: string
+			summarizeBy: none
+			sourceColumn: [Note]
+
+		measure 'Total Qty' = SUM(Sales[Qty])
+
+		measure 'Revenue' = SUMX(Sales, Sales[Qty] * Sales[Price])
+
+		measure 'Price Sum' = SUM(Sales[Price])
+
+		partition Sales = calculated
+			mode: import
+			source =
+					DATATABLE(
+					    "OrderID", INTEGER,
+					    "ProductID", INTEGER,
+					    "CustomerID", INTEGER,
+					    "OrderDate", DATETIME,
+					    "ShipDate", DATETIME,
+					    "Qty", INTEGER,
+					    "Price", CURRENCY,
+					    "Score", DOUBLE,
+					    "Note", STRING,
+					    {
+					        {101, 1, 1, "2025-01-01", "2025-01-02", 2, 1.1, 0.1, "a"},
+					        {102, 1, 2, "2025-01-01", "2025-01-03", 5, 2.2, 0.2, "b"},
+					        {103, 2, 1, "2025-01-02", "2025-01-04", 1, 100.5, 0.3, "c"},
+					        {104, 3, 3, "2025-01-03", "2025-01-04", BLANK(), 20.25, -2.5, BLANK()},
+					        {105, 9, 1, "2025-01-04", "2025-01-04", 3, 5.0001, 2.5, "e"},
+					        {106, 2, 9, "2025-01-04", BLANK(), 4, 100.5, 1.005, "f"}
+					    }
+					)
+
+	relationship r1
+		fromColumn: Sales.ProductID
+		toColumn: Product.ProductID
+
+	relationship r2
+		fromColumn: Sales.CustomerID
+		toColumn: Customer.CustomerID
+
+	relationship r3
+		fromColumn: Sales.OrderDate
+		toColumn: Days.Date
+
+	relationship r4
+		isActive: false
+		fromColumn: Sales.ShipDate
+		toColumn: Days.Date
+
+	relationship r5
+		fromCardinality: one
+		crossFilteringBehavior: bothDirections
+		fromColumn: ProductStock.ProductID
+		toColumn: Product.ProductID
+

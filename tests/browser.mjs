@@ -54,6 +54,12 @@ try{
  await audit(page,'long names');await page.screenshot({path:`shots/${engine}-shape.png`})
  await page.click('button:has-text("Show hidden")');expect('hidden tables can be shown',(await page.locator('.card').count())===3)
  expect('missing data is grouped',(await page.textContent('#right')).includes('3 tables have no data'))
+ await page.goto(url);await page.waitForSelector('.matrix td.selected',{timeout:60000})
+ page.once('dialog',d=>d.accept());await page.setInputFiles('#file','native/kit/model.tmdl');await page.waitForTimeout(1500)
+ await page.setInputFiles('#file','native/kit/queries.dax');await page.waitForSelector('button:has-text("Run query")',{timeout:10000});await page.click('button:has-text("Run query")')
+ await page.waitForSelector('.resultbar button:has-text("rows")',{timeout:60000}).catch(()=>fail('the check kit query returns rows in the app'))
+ expect('the check kit runs in the app',(await page.textContent('.resultbar')).includes('71 rows'))
+ await page.screenshot({path:`shots/${engine}-kit.png`})
  for(const [width,height,name,scheme] of [[1280,800,'desktop'],[390,844,'phone'],[1280,800,'dark','dark']]){
   await page.emulateMedia({colorScheme:scheme||'light'})
   await page.setViewportSize({width,height});await page.goto(url)
