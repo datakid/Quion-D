@@ -246,6 +246,11 @@ for(let trial=0;trial<60;trial++){
  for(const [left,right] of pairs){const value=q=>{try{return run(model,{query:`EVALUATE ROW("v",${q})`}).results[0].rows[0].v??0}catch(e){return e.message}};const a=value(left),b=value(right);if(a!==b)disagree.push(`${trial} ${left} = ${a} but ${b}`)}
 }
 eq('table and column filters agree with row by row forms',disagree.slice(0,3),[])
+const calc=['table Sales','\tcolumn At','\t\tdataType: dateTime','','table Days','\tpartition Days = calculated','\t\tmode: import','\t\tsource =','\t\t\t\tCALENDAR(DATE(2025,1,1),','\t\t\t\t    DATE(2025,1,3))','','\tcolumn Date','\t\tdataType: dateTime','\t\tsourceColumn: [Date]','','table Two','\tpartition Two = calculated','\t\tsource = {1,2}','','\tcolumn Value','\t\tdataType: int64','\t\tsourceColumn: [Value]','','relationship r','\tjoinOnDateBehavior: datePartOnly','\tfromColumn: Sales.At','\ttoColumn: Days.Date'].join('\n')
+const tm=(await load([new File([calc],'calc.tmdl')],empty())).model
+eq('TMDL calculated tables and date joins are read',[tm.tables[1].expr,tm.tables[2].expr,tm.rels[0].datePartOnly,tm.inventory.skipped.length],['CALENDAR(DATE(2025,1,1),\n    DATE(2025,1,3))','{1,2}',true,0])
+const made=(await request({model:tm},'model')).model
+eq('TMDL calculated tables build',[made.tables[1].n,made.tables[2].n],[3,2])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')

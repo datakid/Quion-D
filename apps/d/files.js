@@ -20,7 +20,7 @@ export function sample(){
 }
 const clean=s=>s.trim().replace(/^'(.*)'$/,'$1').replaceAll("''","'")
 const declaration=/^\s*(table|column|measure|relationship)\s+('(?:[^']|'')*'|[^=]+?)(?:\s*=\s*(.*))?\s*$/i
-const property=/^\s*(dataType|formatString|isHidden|isActive|fromColumn|toColumn|crossFilteringBehavior|toCardinality|fromCardinality)\s*(?::\s*(.*))?$/
+const property=/^\s*(sourceColumn|joinOnDateBehavior|dataType|formatString|isHidden|isActive|fromColumn|toColumn|crossFilteringBehavior|toCardinality|fromCardinality)\s*(?::\s*(.*))?$/
 const nested=/^\s*(partition|hierarchy|annotation|extendedProperty|formatStringDefinition|detailRowsDefinition|kpi|variation|role|perspective|expression|calculationGroup|cultureInfo|linguisticMetadata|queryGroup|dataSource)\b\s*(.*)$/i
 const named=s=>clean(s.replace(/\s*=.*$/,''))
 const tally=(counts,name)=>counts[name]=(counts[name]||0)+1
@@ -40,7 +40,8 @@ export function tmdl(files){const tables=[],relationships=[],inventory={variant:
     continue}
    const meta=line.match(/^\s*(culture|compatibilityLevel):\s*(\S+)/)
    if(meta){if(meta[1]==='culture')culture=meta[2];else compatibility=+meta[2];continue}
-   const block=line.match(nested)
+   const block=line.match(nested),partition=block&&t&&block[1].toLowerCase()==='partition'&&block[2].match(/=\s*calculated\s*$/i)
+   if(partition){const inner=deeper(depth(line)),at=inner.findIndex(x=>/^\s*source\s*=/.test(x));if(at>=0){const head=inner[at].replace(/^\s*source\s*=\s*/,''),rest=[];for(let k=at+1;k<inner.length&&(!inner[k].trim()||depth(inner[k])>depth(inner[at]));k++)rest.push(inner[k]);const fenced=head.startsWith('```'),body=rest.filter(x=>x.trim()!=='```');(t.partitions||=[]).push({source:{type:'calculated',expression:[fenced?'':head,body.some(x=>x.trim())?dedent(body).replace(/^\n+/,''):''].filter(Boolean).join('\n')}})}obj=null;continue}
    if(block){const at=i,body=deeper(depth(line)),name=named(block[2]);if(block[1]==='hierarchy'&&t)(t.hierarchies||=[]).push(hierarchy(name,body));else inventory.skipped.push({kind:block[1],name,where:file+':'+(at+1)});if(/^(partition|hierarchy|role|perspective|expression)$/i.test(block[1]))obj=null;continue}
    const prop=obj&&line.match(property)
    if(!prop){const unread=obj&&line.match(/^\s*([A-Za-z]\w*)\s*(?::|$)/);if(unread)tally(inventory.properties,unread[1]);continue}
