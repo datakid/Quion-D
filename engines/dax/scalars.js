@@ -2,6 +2,8 @@ import {key,fail} from './model.js'
 export const scalar=(x,n)=>Array.isArray(x)?fail('Expected scalar',n):x
 export const num=(x,n)=>{if(x===null)return 0;if(typeof x==='number')return x;if(typeof x==='string'&&x.trim()&&Number.isFinite(+x))return +x;try{fail('Expected number',n)}catch(e){e.data=true;throw e}}
 const months=['January','February','March','April','May','June','July','August','September','October','November','December'],weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+const dated=(value,n)=>{const found=typeof value==='string'&&value.match(/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d):(\d\d))?$/);if(!found)fail('Expected ISO date',n);const [,year,month,day,hour=0,minute=0,second=0]=found;return {year:+year,month:+month,day:+day,hour:+hour,minute:+minute,second:+second}}
+const shift=(date,months,end,n)=>{const first=new Date(Date.UTC(date.year,date.month-1+months,1)),last=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();first.setUTCDate(end?last:Math.min(date.day,last));if(!(first.getUTCFullYear()>=1900&&first.getUTCFullYear()<=9999))fail('Date is out of range',n);return first.toISOString().slice(0,10)}
 function format(value,pattern,n){if(value===null)return ''
  const refuse=()=>fail('Unsupported FORMAT pattern: '+pattern,n)
  if(typeof value==='number'){const found=pattern.match(/^(#,##0|0)(?:\.(0{1,10}))?(%)?$/)||refuse(),digits=found[2]?.length||0,shown=found[3]?value*100:value,text=Math.abs(shown).toLocaleString('en-US',{useGrouping:found[1]==='#,##0',minimumFractionDigits:digits,maximumFractionDigits:digits});return (shown<0&&/[1-9]/.test(text)?'-':'')+text+(found[3]||'')}
@@ -32,6 +34,13 @@ export function simple(n,v){const [a,b,c,d]=v,f=n.name,x=()=>num(a,n),y=()=>num(
  case 'UNICHAR':if(!Number.isInteger(a)||a<1||a>1114111||a>=55296&&a<=57343)fail('Invalid UNICHAR',n);return String.fromCodePoint(a)
  case 'CONCATENATE':return s+str(b)
  case 'FORMAT':return format(a,str(b),n)
+ case 'HOUR':return dated(a,n).hour
+ case 'MINUTE':return dated(a,n).minute
+ case 'SECOND':return dated(a,n).second
+ case 'WEEKDAY':{const at=dated(a,n),type=v.length>1?num(b,n):1,day=new Date(Date.UTC(at.year,at.month-1,at.day)).getUTCDay();if(![1,2,3].includes(type))fail('WEEKDAY type must be 1, 2 or 3',n);return type===1?day+1:type===2?(day+6)%7+1:(day+6)%7}
+ case 'EOMONTH':case 'EDATE':return shift(dated(a,n),Math.trunc(num(b,n)),f==='EOMONTH',n)
+ case 'TIME':{const parts=[a,b,c].map(x=>Math.trunc(num(x,n)));if(parts.some(x=>x<0||x>32767))fail('TIME needs values from 0 to 32767',n);const at=new Date(((parts[0]*3600+parts[1]*60+parts[2])%86400)*1000).toISOString().slice(11,19);return at==='00:00:00'?'1899-12-30':'1899-12-30T'+at}
+ case 'VALUE':if(typeof a==='number')return a;if(typeof a==='string'&&/^\s*[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?\s*$/i.test(a))return +a;if(typeof a==='string'&&/\d/.test(a))fail('VALUE supports plain numbers only',n);try{fail('VALUE cannot convert this text',n)}catch(e){e.data=true;throw e}
  case 'REPLACE':if(!Number.isInteger(b)||b<1||b>s.length+1||!Number.isInteger(c)||c<0)fail('Unsupported REPLACE range',n);return s.slice(0,b-1)+str(d)+s.slice(b-1+c)
  case 'CONTAINSSTRING':case 'CONTAINSSTRINGEXACT':case 'FIND':case 'SEARCH':{
   const contains=f.startsWith('CONTAINS'),fold=f==='SEARCH'||f==='CONTAINSSTRING',convert=x=>fold?str(x).toUpperCase():str(x),needle=convert(contains?b:a),hay=convert(contains?a:b),start=c===undefined?1:c
