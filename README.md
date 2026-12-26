@@ -12,7 +12,8 @@ Serve the repository root over localhost or HTTPS with a static server that serv
 - Edit a measure or open Query and use Ctrl/⌘ + Enter. Query-local definitions don't replace model measures. Use Model to check relationships and Explorer to inspect column bindings.
 - Import local CSV/TSV or XLSX data, `.dax` queries, `.qd` snapshots or a supported subset of BIM, TMDL and PBIT metadata. Review provides search, reference links, lint and formatting preview. Measure exports are lossy, not deployable model backups.
 - Source rows and trace tables page through every row a step read, up to 2,000,000 row references per job. Validation opens unmatched and duplicate key rows in full.
-- `CALCULATE` accepts a filter table over one model column, such as `FILTER(ALL(T[c]), ...)`. Filter tables over several columns are refused.
+- `CALCULATE` accepts a boolean filter over one column, a filter table over one column, or a whole table such as `FILTER(Sales, ...)`. Replacing or removing part of a whole-table filter is refused.
+- `IN`, `{...}` lists, `DATATABLE` and calculated tables from BIM, PBIT or TMDL work. [native](native/README.md) holds a ready-made comparison with Power BI.
 - BIM and PBIT calculated tables are built once their source data is bound. Calculated columns compute when a query references them.
 - An unbound table, unsupported relationship or failing calculated column refuses only the queries that need it. A one-to-one relationship serves `RELATED` lookups but does not propagate filters.
 - Binding previews samples and types first, and asks which header fills each missing column.
