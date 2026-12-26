@@ -1,5 +1,5 @@
 import {changes} from './delta.js'
-import {schema,find,key,upper,fail,infer} from './model.js'
+import {cast,schema,find,key,upper,fail,infer} from './model.js'
 import {parse} from './parser.js'
 import {simple,op,num,bool,scalar,cmp,str} from './scalars.js'
 const distinct=a=>[...new Map(a.map(x=>[key(x),x])).values()]
@@ -141,6 +141,10 @@ export function run(model,job){
   if(f==='ALL'){const next=remove(c,A,n);if(a.k==='name')return visible(ensureAll(table(a.name,a)),next);const xs=A.map(col);return unique(visible(cols.get(xs[0].id).t,next,true).map(r=>Object.fromEntries(xs.map(x=>[x.id,r[x.id]]))))}
   if(f==='RELATED'){const x=col(a);ensure(x);const r=c.rows.at(-1);if(!r||Object.hasOwn(r,x.id))fail('RELATED needs active many-to-one path',n);const wide=related(r,c);if(Object.hasOwn(wide,x.id))return wide[x.id];return partner(wide,x,n)}
   if(f==='IF')return bool(V(a),a)?V(b):d?V(d):null
+  if(f==='DATATABLE'){const kinds={INTEGER:'integer',INT64:'integer',DOUBLE:'number',CURRENCY:'decimal',DECIMAL:'decimal',STRING:'text',TEXT:'text',BOOLEAN:'boolean',LOGICAL:'boolean',DATETIME:'datetime'},data=A.at(-1),shape=[];if(A.length%2===0||data.name!=='{}')fail('DATATABLE needs name and type pairs, then rows',n)
+   for(let i=0;i<A.length-1;i+=2){const name=A[i].value,type=A[i+1].k==='name'&&kinds[upper(A[i+1].name)];if(typeof name!=='string'||!type)fail('DATATABLE needs a column name and a type',A[i]);if(shape.some(x=>upper(x.name)===upper(name)))fail('Duplicate DATATABLE column: '+name,A[i]);shape.push({name,type})}
+   if(data.args.length>50000)fail('DATATABLE budget exceeded',n)
+   return data.args.map(line=>{const cells=line.k==='call'&&line.name==='{}'?line.args:shape.length===1?[line]:null;if(cells?.length!==shape.length)fail('DATATABLE rows need one value for each column',line);return Object.fromEntries(shape.map((x,i)=>{const v=scalar(V(cells[i]),cells[i]);try{return ['@'+x.name,v===null?null:cast(v,x.type)]}catch(e){fail(e.message,cells[i])}}))})}
   if(f==='{}')return A.map(x=>({'@Value':scalar(V(x),x)}))
   if(f==='ISERROR'){const held=parent;try{V(a);return false}catch(e){if(!e.data)throw e;parent=held;return true}}
   if(f==='RELATEDTABLE')return visible(ensureAll(a.k==='name'?table(a.name,a):fail('RELATEDTABLE needs a table name',a)),transition(c,n))
@@ -150,6 +154,7 @@ export function run(model,job){
   if(f==='IFERROR'){const held=parent;try{return V(a)}catch(e){if(!e.data)throw e;parent=held;return V(b)}}
   if(f==='DATEDIFF'){const unit=d.k==='name'?upper(d.name):'',at=x=>{const s=V(x);if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d)?$/.test(s))fail('DATEDIFF needs two nonblank dates',x);return new Date(s.length===10?s+'T00:00:00Z':s+'Z')},from=at(a),to=at(b),size={DAY:864e5,HOUR:36e5,MINUTE:6e4,SECOND:1e3}[unit],index={YEAR:x=>x.getUTCFullYear(),QUARTER:x=>x.getUTCFullYear()*4+Math.floor(x.getUTCMonth()/3),MONTH:x=>x.getUTCFullYear()*12+x.getUTCMonth()}[unit]||size&&(x=>Math.floor(x.getTime()/size));if(!index)fail('Unsupported DATEDIFF interval: '+(d.name||d.k),d);return index(to)-index(from)}
   if(f==='CALENDAR'){const day=x=>{const s=V(x);if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d/.test(s))fail('CALENDAR needs two nonblank dates',x);return Date.parse(s.slice(0,10))},from=day(a),to=day(b),count=(to-from)/864e5+1;if(!(count>0&&count<=50000))fail('CALENDAR needs a start on or before the end, within 50,000 days',n);return Array.from({length:count},(_,i)=>({'@Date':new Date(from+i*864e5).toISOString().slice(0,10)}))}
+  if(f==='FORMAT'&&d&&!/^en-US$/i.test(String(V(d))))fail('FORMAT supports only the en-US locale',d)
   if(f==='FORMAT'&&/MMM|ddd/.test(String(b.value??''))&&m.culture&&!/^en\b/i.test(m.culture))fail('FORMAT month and day names are supported for English models only',n)
   if(f==='COALESCE'){for(const arg of A){const x=V(arg);if(x!==null)return x}return null}
   if(f==='SWITCH'){const x=V(a);for(let i=1;i<A.length-1;i+=2)if(key(x)===key(V(A[i])))return V(A[i+1]);return A.length%2===0?V(A.at(-1)):null}

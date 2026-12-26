@@ -256,6 +256,12 @@ const auto=(await load([new File([written],'Auto.tmdl')],empty())).model
 eq('serializer TMDL keeps hidden tables and leaves types to inference',[auto.tables[0].hidden,auto.tables[0].cols.map(c=>c.type??null)],[true,[null,null]])
 const typed=(await request({model:auto},'model')).model
 eq('inferred types follow the values',run(typed,{query:'EVALUATE Auto ORDER BY Auto[Date]'}).results[0].rows,[{'Auto[Date]':'2025-12-31','Auto[Year]':2025},{'Auto[Date]':'2026-01-01','Auto[Year]':2026}])
+const table=q=>{try{return run(m,{query:'EVALUATE '+q}).results[0].rows}catch(e){return e.message}}
+eq('DATATABLE builds typed constant rows',table('DATATABLE("id",INTEGER,"day",DATETIME,"price",CURRENCY,"ok",BOOLEAN,"t",STRING,{{1,"2025-01-05",1.1,TRUE(),"a"},{-2,DATE(2025,1,6),BLANK(),FALSE(),BLANK()}})'),[{id:1,day:'2025-01-05',price:1.1,ok:true,t:'a'},{id:-2,day:'2025-01-06',price:null,ok:false,t:null}])
+eq('DATATABLE refuses a short row and a bad value',[table('DATATABLE("a",INTEGER,"b",INTEGER,{{1}})'),table('DATATABLE("a",INTEGER,{{"x"}})').startsWith('Cannot bind')],['DATATABLE rows need one value for each column',true])
+eq('FORMAT optional decimals and locale',table('ROW("a",FORMAT(2,"0.######"),"b",FORMAT(31664.700000000004,"0.######","en-US"),"c",FORMAT(-0.0000001,"0.######"),"d",FORMAT(1,"0","de-DE"))'),'FORMAT supports only the en-US locale')
+eq('FORMAT optional decimals',table('ROW("a",FORMAT(2,"0.######"),"b",FORMAT(31664.700000000004,"0.######","en-US"),"c",FORMAT(-0.0000001,"0.######"))'),[{a:'2',b:'31664.7',c:'0'}])
+eq('VAR inside a row value',table('ROW("v",VAR x=2 RETURN x*3)'),[{v:6}])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
