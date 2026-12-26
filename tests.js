@@ -251,6 +251,11 @@ const tm=(await load([new File([calc],'calc.tmdl')],empty())).model
 eq('TMDL calculated tables and date joins are read',[tm.tables[1].expr,tm.tables[2].expr,tm.rels[0].datePartOnly,tm.inventory.skipped.length],['CALENDAR(DATE(2025,1,1),\n    DATE(2025,1,3))','{1,2}',true,0])
 const made=(await request({model:tm},'model')).model
 eq('TMDL calculated tables build',[made.tables[1].n,made.tables[2].n],[3,2])
+const written=['table Auto','\tisHidden','\tisPrivate','','\tcolumn Date','\t\tisNameInferred','\t\tsourceColumn: [Date]','','\tcolumn Year = YEAR([Date])','\t\tsummarizeBy: none','','\tpartition Auto = calculated','\t\tmode: import','\t\tsource = CALENDAR(DATE(2025,12,31),DATE(2026,1,1))'].join('\n')
+const auto=(await load([new File([written],'Auto.tmdl')],empty())).model
+eq('serializer TMDL keeps hidden tables and leaves types to inference',[auto.tables[0].hidden,auto.tables[0].cols.map(c=>c.type??null)],[true,[null,null]])
+const typed=(await request({model:auto},'model')).model
+eq('inferred types follow the values',run(typed,{query:'EVALUATE Auto ORDER BY Auto[Date]'}).results[0].rows,[{'Auto[Date]':'2025-12-31','Auto[Year]':2025},{'Auto[Date]':'2026-01-01','Auto[Year]':2026}])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
