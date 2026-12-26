@@ -1,0 +1,82 @@
+case	value
+F01	15
+F02	5
+F03	7
+F04	BLANK
+F05	7
+F06	12
+F07	8
+F08	5
+F09	8
+F10	2
+F11	8
+F12	15
+F13	5
+F14	6
+U01	5
+U02	4
+U03	3
+U04	5
+U05	4
+U06	5
+U07	5
+U08	4
+B01	TRUE
+B02	TRUE
+B03	TRUE
+B04	TRUE
+B05	5
+B06	3
+B07	3
+B08	5
+B09	TRUE
+T01	12
+T02	60
+T03	6
+T04	5
+T05	15
+T06	2
+T07	4
+T08	6
+T09	[Desk,Lamp,Mug,Pen]
+T10	[many]
+R01	7
+R02	4
+R03	[Desk]
+R04	12
+R05	3
+R06	6
+R07	3
+R08	1
+R09	63
+N01	229.5501
+N02	TRUE
+N03	530.7003
+N04	1.605
+N05	3
+N06	-3
+N07	1
+N08	2
+N09	-2
+N10	-1
+N11	-2
+D01	29
+D02	-1
+D03	[March 9 2025]
+D04	7
+D05	[2024-02-29]
+D06	13
+D07	366
+D08	2025
+D09	[QUI-a/b/c]
+D10	12.5
+Q01	FALSE
+Q02	FALSE
+Q03	FALSE
+Q04	TRUE
+Q05	REFUSED: DATEDIFF needs two nonblank dates
+Q06	REFUSED: Unsupported relationship path: ProductStock → Product
+Q07	REFUSED: Iterating some columns of a table that has a table filter is not supported
+Q08	REFUSED: Cannot replace one column of a table filter; use KEEPFILTERS
+Q09	REFUSED: Unsupported non-finite or missing result: /
+Q10	REFUSED: Unsupported DATEDIFF interval: WEEK

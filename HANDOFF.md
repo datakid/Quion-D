@@ -6,6 +6,12 @@ Start with [README](README.md), then [docs/PLAN.md](docs/PLAN.md). Work on a bra
 
 CI covers Chromium, Firefox and WebKit, on pull requests and pushes to `main`. Exact source paging, unmatched and duplicate row views, header mapping, filter change explanations, inventory and loss reporting, the fixture comparator and the import and filter fixes are in. Read the branch's latest CI run for results.
 
+Since then: calculated tables, partial binding, one-to-one `RELATED`, table filters in `CALCULATE`, and `CALENDAR`, `DATEDIFF`, `IFERROR`, `FORMAT`, `RANKX`, `CONCATENATEX`, `LOOKUPVALUE`, `UNION`, `TREATAS`, `SUMMARIZE`. Want native results for `CONCATENATEX` over an empty table (BLANK here), `DATEDIFF` with a blank date (refused here) and `RANKX` ties.
+
+The owner plans to run [native](native/README.md) in Power BI. Turn each difference into a native fixture, then fix it.
+
+TMDL import was checked against output from Microsoft's serializer, and the app's TMDL export reads back with it.
+
 ## Next
 
 1. Native fixtures from the owner (see [fixtures](fixtures/README.md)). D1 and D2 cannot close without them.

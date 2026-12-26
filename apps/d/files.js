@@ -20,7 +20,7 @@ export function sample(){
 }
 const clean=s=>s.trim().replace(/^'(.*)'$/,'$1').replaceAll("''","'")
 const declaration=/^\s*(table|column|measure|relationship)\s+('(?:[^']|'')*'|[^=]+?)(?:\s*=\s*(.*))?\s*$/i
-const property=/^\s*(dataType|formatString|isHidden|isActive|fromColumn|toColumn|crossFilteringBehavior|toCardinality|fromCardinality)\s*(?::\s*(.*))?$/
+const property=/^\s*(sourceColumn|joinOnDateBehavior|dataType|formatString|isHidden|isActive|fromColumn|toColumn|crossFilteringBehavior|toCardinality|fromCardinality)\s*(?::\s*(.*))?$/
 const nested=/^\s*(partition|hierarchy|annotation|extendedProperty|formatStringDefinition|detailRowsDefinition|kpi|variation|role|perspective|expression|calculationGroup|cultureInfo|linguisticMetadata|queryGroup|dataSource)\b\s*(.*)$/i
 const named=s=>clean(s.replace(/\s*=.*$/,''))
 const tally=(counts,name)=>counts[name]=(counts[name]||0)+1
@@ -33,14 +33,15 @@ export function tmdl(files){const tables=[],relationships=[],inventory={variant:
   let i=0;const deeper=limit=>{const body=[];while(i+1<lines.length&&(!lines[i+1].trim()||depth(lines[i+1])>limit))body.push(lines[++i]);return body}
   for(;i<lines.length;i++){
    const line=lines[i],match=line.match(declaration)
-   if(match){kind=match[1].toLowerCase();obj={name:clean(match[2]),source:file+':'+(i+1)};if(kind==='table'){t={...obj,columns:[],measures:[]};tables.push(t)}else if(kind==='relationship')relationships.push(obj);else {if(!t)throw Error('Expected TMDL table before '+obj.name);t[kind+'s'].push(obj)}
+   if(match){kind=match[1].toLowerCase();obj={name:clean(match[2]),source:file+':'+(i+1)};if(kind==='table'){t=Object.assign(obj,{columns:[],measures:[]});tables.push(t)}else if(kind==='relationship')relationships.push(obj);else {if(!t)throw Error('Expected TMDL table before '+obj.name);t[kind+'s'].push(obj)}
     if(match[3]!=null){let first=match[3].trim(),body
      if(first.startsWith('```')){first='';body=[];while(++i<lines.length&&lines[i].trim()!=='```')body.push(lines[i])}else body=deeper(depth(line)+unit)
      obj.expression=[first,body.some(x=>x.trim())?dedent(body).replace(/^\n+/,''):''].filter(Boolean).join('\n')}
     continue}
    const meta=line.match(/^\s*(culture|compatibilityLevel):\s*(\S+)/)
    if(meta){if(meta[1]==='culture')culture=meta[2];else compatibility=+meta[2];continue}
-   const block=line.match(nested)
+   const block=line.match(nested),partition=block&&t&&block[1].toLowerCase()==='partition'&&block[2].match(/=\s*calculated\s*$/i)
+   if(partition){const inner=deeper(depth(line)),at=inner.findIndex(x=>/^\s*source\s*=/.test(x));if(at>=0){const head=inner[at].replace(/^\s*source\s*=\s*/,''),rest=[];for(let k=at+1;k<inner.length&&(!inner[k].trim()||depth(inner[k])>depth(inner[at]));k++)rest.push(inner[k]);const fenced=head.startsWith('```'),body=rest.filter(x=>x.trim()!=='```');(t.partitions||=[]).push({source:{type:'calculated',expression:[fenced?'':head,body.some(x=>x.trim())?dedent(body).replace(/^\n+/,''):''].filter(Boolean).join('\n')}})}obj=null;continue}
    if(block){const at=i,body=deeper(depth(line)),name=named(block[2]);if(block[1]==='hierarchy'&&t)(t.hierarchies||=[]).push(hierarchy(name,body));else inventory.skipped.push({kind:block[1],name,where:file+':'+(at+1)});if(/^(partition|hierarchy|role|perspective|expression)$/i.test(block[1]))obj=null;continue}
    const prop=obj&&line.match(property)
    if(!prop){const unread=obj&&line.match(/^\s*([A-Za-z]\w*)\s*(?::|$)/);if(unread)tally(inventory.properties,unread[1]);continue}
@@ -48,20 +49,21 @@ export function tmdl(files){const tables=[],relationships=[],inventory={variant:
   }
  }return {model:{tables,relationships,culture},compatibilityLevel:compatibility,inventory}
 }
-const known={table:['name','columns','measures','isHidden','hierarchies','partitions','calculationGroup'],column:['name','dataType','type','isHidden','formatString','expression'],measure:['name','expression','isHidden','formatString','kpi','detailRowsDefinition','formatStringDefinition'],relationship:['name','fromTable','fromColumn','toTable','toColumn','isActive','crossFilteringBehavior','toCardinality','fromCardinality'],model:['tables','relationships','culture','roles','perspectives','expressions','dataSources','cultures','queryGroups']}
+const known={table:['name','columns','measures','isHidden','hierarchies','partitions','calculationGroup'],column:['name','dataType','type','isHidden','formatString','expression'],measure:['name','expression','isHidden','formatString','kpi','detailRowsDefinition','formatStringDefinition'],relationship:['name','fromTable','fromColumn','toTable','toColumn','isActive','joinOnDateBehavior','crossFilteringBehavior','toCardinality','fromCardinality'],model:['tables','relationships','culture','roles','perspectives','expressions','dataSources','cultures','queryGroups']}
 function survey(raw,variant){const skipped=[],properties={}
  const unread=(kind,object)=>{for(const k of Object.keys(object))if(!known[kind].includes(k))tally(properties,k)}
  const skip=(kind,items,where)=>[items||[]].flat().forEach((x,i)=>skipped.push({kind,name:x.name||kind,where:`${where}/${kind}[${i}]`}))
  unread('model',raw);for(const [key,kind] of [['roles','role'],['perspectives','perspective'],['expressions','expression'],['dataSources','dataSource'],['cultures','cultureInfo'],['queryGroups','queryGroup']])skip(kind,raw[key],'model')
- for(const t of raw.tables){const at='model/tables/'+t.name;unread('table',t);skip('partition',t.partitions,at);skip('calculationGroup',t.calculationGroup,at);for(const c of t.columns||[])unread('column',c);for(const x of t.measures||[]){unread('measure',x);for(const k of ['kpi','detailRowsDefinition','formatStringDefinition'])skip(k,x[k],at+'/measures/'+x.name)}}
+ for(const t of raw.tables){const at='model/tables/'+t.name;unread('table',t);skip('partition',(t.partitions||[]).filter(x=>x.source?.type!=='calculated'),at);skip('calculationGroup',t.calculationGroup,at);for(const c of t.columns||[])unread('column',c);for(const x of t.measures||[]){unread('measure',x);for(const k of ['kpi','detailRowsDefinition','formatStringDefinition'])skip(k,x[k],at+'/measures/'+x.name)}}
  for(const r of raw.relationships||[])unread('relationship',r)
  return {variant,skipped,properties}
 }
-function normalize(doc,originals,variant='BIM'){const raw=doc.model||doc;if(!raw.tables?.length)throw Error('No supported model tables');const m={...empty(),name:doc.name||originals[0].name,originals,culture:raw.culture,compatibility:doc.compatibilityLevel,inventory:doc.inventory||survey(raw,variant)}
+const calculated=t=>{const source=(t.partitions||[]).find(x=>x.source?.type==='calculated')?.source;return source?{expr:Array.isArray(source.expression)?source.expression.join('\n'):source.expression}:{}}
+function normalize(doc,originals,variant='BIM'){const raw=doc.model||doc;if(!raw.tables?.length)throw Error('No supported model tables');const m={...empty(),name:doc.name&&!/^[0-9a-f-]{36}$/i.test(doc.name)?doc.name:originals[0].name.split('/')[0].replace(/\.[^.]+$/,''),originals,culture:raw.culture,compatibility:doc.compatibilityLevel,inventory:doc.inventory||survey(raw,variant)}
  const expr=x=>Array.isArray(x.expression)?x.expression.join('\n'):x.expression
- for(const t of raw.tables){const cols=(t.columns||[]).filter(x=>x.type!=='rowNumber').map(x=>({name:x.name,id:id(),type:({int64:'integer',double:'number',decimal:'decimal',boolean:'boolean',string:'text',dateTime:'datetime'})[x.dataType]||x.dataType||'text',hidden:x.isHidden,format:x.formatString,expr:expr(x),source:x.source||`model/tables/${t.name}/columns/${x.name}`}));m.tables.push({id:id(),name:t.name,hidden:t.isHidden,n:null,cols,hierarchies:(t.hierarchies||[]).map(h=>({name:h.name,levels:(h.levels||[]).slice().sort((a,b)=>(a.ordinal??0)-(b.ordinal??0)).map(l=>l.column||l)}))});for(const x of t.measures||[])m.measures.push({id:id(),name:x.name,expr:expr(x)||'',table:t.name,hidden:x.isHidden,format:x.formatString,source:x.source||`model/tables/${t.name}/measures/${x.name}`})}
+ for(const t of raw.tables){const cols=(t.columns||[]).filter(x=>x.type!=='rowNumber').map(x=>({name:x.name,id:id(),type:({int64:'integer',double:'number',decimal:'decimal',boolean:'boolean',string:'text',dateTime:'datetime'})[x.dataType]||x.dataType||(x.expression!=null||calculated(t).expr?undefined:'text'),hidden:x.isHidden,format:x.formatString,expr:expr(x),from:x.sourceColumn,source:x.source||`model/tables/${t.name}/columns/${x.name}`}));m.tables.push({id:id(),name:t.name,hidden:t.isHidden,n:null,cols,...calculated(t),hierarchies:(t.hierarchies||[]).map(h=>({name:h.name,levels:(h.levels||[]).slice().sort((a,b)=>(a.ordinal??0)-(b.ordinal??0)).map(l=>l.column||l)}))});for(const x of t.measures||[])m.measures.push({id:id(),name:x.name,expr:expr(x)||'',table:t.name,hidden:x.isHidden,format:x.formatString,source:x.source||`model/tables/${t.name}/measures/${x.name}`})}
  const field=(t,c)=>m.tables.find(x=>x.name===t)?.cols.find(x=>x.name===c)?.id
- for(const r of raw.relationships||[])m.rels.push({id:id(),from:field(r.fromTable,r.fromColumn),to:field(r.toTable,r.toColumn),active:r.isActive!==false,blocked:!!(r.crossFilteringBehavior&&r.crossFilteringBehavior!=='oneDirection'||r.toCardinality&&r.toCardinality!=='one'||r.fromCardinality&&r.fromCardinality!=='many')})
+ for(const r of raw.relationships||[])m.rels.push({id:id(),from:field(r.fromTable,r.fromColumn),to:field(r.toTable,r.toColumn),active:r.isActive!==false,oneToOne:r.fromCardinality==='one'&&r.toCardinality!=='many',datePartOnly:r.joinOnDateBehavior==='datePartOnly',blocked:!!(r.crossFilteringBehavior&&r.crossFilteringBehavior!=='oneDirection'||r.toCardinality&&r.toCardinality!=='one'||r.fromCardinality&&r.fromCardinality!=='many')})
  return {model:m}
 }
 export async function load(files,model){const f=files[0],ext=f.name.split('.').pop().toLowerCase();if(files.reduce((n,x)=>n+x.size,0)>8388608)throw Error('8 MiB import limit')

@@ -1,0 +1,29 @@
+EVALUATE
+ROW("case", "Q01", "value", IF(ISBLANK(ABS(BLANK())), "TRUE", "FALSE"))
+
+EVALUATE
+ROW("case", "Q02", "value", IF(ISBLANK(ROUND(BLANK(), 0)), "TRUE", "FALSE"))
+
+EVALUATE
+ROW("case", "Q03", "value", IF(ISBLANK(INT(BLANK())), "TRUE", "FALSE"))
+
+EVALUATE
+ROW("case", "Q04", "value", IF(ISBLANK(CONCATENATEX(FILTER(Sales, FALSE()), Sales[Note])), "TRUE", "FALSE"))
+
+EVALUATE
+ROW("case", "Q05", "value", VAR v = DATEDIFF(BLANK(), DATE(2025, 1, 1), DAY) RETURN IF(ISBLANK(v), "BLANK", FORMAT(v, "0.######", "en-US")))
+
+EVALUATE
+ROW("case", "Q06", "value", VAR v = CALCULATE([Total Qty], ProductStock[Stock] > 10) RETURN IF(ISBLANK(v), "BLANK", FORMAT(v, "0.######", "en-US")))
+
+EVALUATE
+ROW("case", "Q07", "value", VAR v = CALCULATE(SUMX(VALUES(Sales[CustomerID]), [Total Qty]), FILTER(Sales, Sales[Price] > 5)) RETURN IF(ISBLANK(v), "BLANK", FORMAT(v, "0.######", "en-US")))
+
+EVALUATE
+ROW("case", "Q08", "value", VAR v = CALCULATE(CALCULATE([Total Qty], Sales[CustomerID] = 1), FILTER(Sales, Sales[Price] > 5)) RETURN IF(ISBLANK(v), "BLANK", FORMAT(v, "0.######", "en-US")))
+
+EVALUATE
+ROW("case", "Q09", "value", VAR v = 5 / 0 RETURN IF(ISBLANK(v), "BLANK", FORMAT(v, "0.######", "en-US")))
+
+EVALUATE
+ROW("case", "Q10", "value", VAR v = DATEDIFF(DATE(2025, 1, 1), DATE(2025, 1, 15), WEEK) RETURN IF(ISBLANK(v), "BLANK", FORMAT(v, "0.######", "en-US")))
