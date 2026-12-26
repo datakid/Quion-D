@@ -138,7 +138,7 @@ export function run(model,job){
   }
   if(['USERELATIONSHIP','REMOVEFILTERS','KEEPFILTERS'].includes(f))fail(f+' requires CALCULATE',n)
   if(f==='CALCULATE'||f==='CALCULATETABLE')return calculate(n,c)
-  if(f==='ALL'){const next=remove(c,A,n);if(a.k==='name')return visible(ensureAll(table(a.name,a)),next);const xs=A.map(col);return unique(visible(cols.get(xs[0].id).t,next,true).map(r=>Object.fromEntries(xs.map(x=>[x.id,r[x.id]]))))}
+  if(f==='ALL'){const next=remove(c,A,n);if(a.k==='name')return visible(ensureAll(table(a.name,a)),next,true);const xs=A.map(col);return unique(visible(cols.get(xs[0].id).t,next,true).map(r=>Object.fromEntries(xs.map(x=>[x.id,r[x.id]]))))}
   if(f==='RELATED'){const x=col(a);ensure(x);const r=c.rows.at(-1);if(!r||Object.hasOwn(r,x.id))fail('RELATED needs active many-to-one path',n);const wide=related(r,c);if(Object.hasOwn(wide,x.id))return wide[x.id];return partner(wide,x,n)}
   if(f==='IF')return bool(V(a),a)?V(b):d?V(d):null
   if(f==='DATATABLE'){const kinds={INTEGER:'integer',INT64:'integer',DOUBLE:'number',CURRENCY:'decimal',DECIMAL:'decimal',STRING:'text',TEXT:'text',BOOLEAN:'boolean',LOGICAL:'boolean',DATETIME:'datetime'},data=A.at(-1),shape=[];if(A.length%2===0||data.name!=='{}')fail('DATATABLE needs name and type pairs, then rows',n)

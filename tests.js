@@ -262,6 +262,8 @@ eq('DATATABLE refuses a short row and a bad value',[table('DATATABLE("a",INTEGER
 eq('FORMAT optional decimals and locale',table('ROW("a",FORMAT(2,"0.######"),"b",FORMAT(31664.700000000004,"0.######","en-US"),"c",FORMAT(-0.0000001,"0.######"),"d",FORMAT(1,"0","de-DE"))'),'FORMAT supports only the en-US locale')
 eq('FORMAT optional decimals',table('ROW("a",FORMAT(2,"0.######"),"b",FORMAT(31664.700000000004,"0.######","en-US"),"c",FORMAT(-0.0000001,"0.######"))'),[{a:'2',b:'31664.7',c:'0'}])
 eq('VAR inside a row value',table('ROW("v",VAR x=2 RETURN x*3)'),[{v:6}])
+const blankRow=q=>run(two(),{query:'EVALUATE ROW("v",COUNTROWS('+q+'))'}).results[0].rows[0].v
+eq('which table forms show the blank member',['Item','ALL(Item)','VALUES(Item)','DISTINCT(Item[name])','VALUES(Item[name])','ALL(Item[name])'].map(blankRow),[4,5,5,4,5,5])
 const root=document.documentElement,original=root.dataset.theme
 const panel=document.createElement('dialog');document.body.append(panel);panel.showModal()
 const theme=select(panel,[['system','System'],['ink','Ink'],['paper','Paper']],original,value=>document.dispatchEvent(new CustomEvent('appearance',{detail:{value}})), 'Theme')
